@@ -22,6 +22,7 @@ import geotrellis.proj4.{CRS, LatLng}
 import geotrellis.vector.Extent
 import geotrellis.raster.*
 import geotrellis.raster.io.geotiff.*
+import geotrellis.raster.io.geotiff.compression.Predictor
 import geotrellis.raster.io.geotiff.reader.{MalformedGeoTiffException, GeoTiffCSParser}
 import geotrellis.raster.io.geotiff.tags.*
 import geotrellis.raster.io.geotiff.tags.codes.*
@@ -148,6 +149,17 @@ case class TiffTags(
 
   def bitsPerSample: Int =
     (this.focus(_.basicTags.bitsPerSample).get)
+
+  /** True when samples are bit-packed at a width narrower than their storage band type */
+  def isPacked: Boolean =
+    bitsPerSample != 1 && bitsPerSample != bandType.bitsPerSample
+
+  /** Not supported is a strip storage, non byte-aligned rows, a non-default fill order, or predictor. */
+  def hasNotSupportedPackedLayout: Boolean =
+    hasStripStorage() ||
+      (rowSize.toLong * bitsPerSample) % 8 != 0 ||
+      (this.focus(_.nonBasicTags.fillOrder).get) != 1 ||
+      (this.focus(_.nonBasicTags.predictor).get).exists(_ != Predictor.PREDICTOR_NONE)
 
   def imageSegmentByteSize(index: Int): Long =
     {(imageSegmentBitsSize(index) + 7) / 8 }

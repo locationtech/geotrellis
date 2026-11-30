@@ -77,13 +77,12 @@ object Decompressor {
   def apply(tiffTags: TiffTags, byteOrder: ByteOrder): Decompressor = {
     import geotrellis.raster.io.geotiff.tags.codes.CompressionType.*
 
-    def checkEndian(d: Decompressor): Decompressor = {
+    def checkEndian(d: Decompressor): Decompressor =
       if(byteOrder != ByteOrder.BIG_ENDIAN && tiffTags.bitsPerPixel() > 8) {
         d.flipEndian(tiffTags.bytesPerPixel / tiffTags.bandCount)
       } else {
         d
       }
-    }
 
     def checkPredictor(d: Decompressor): Decompressor = {
       val predictor = Predictor(tiffTags)
@@ -92,6 +91,12 @@ object Decompressor {
       else
         d.withPredictorDecoding(predictor)
     }
+
+    val bits = tiffTags.bitsPerSample
+    val isPacked = tiffTags.isPacked
+
+    if (isPacked && tiffTags.hasNotSupportedPackedLayout)
+      throw new GeoTiffReaderLimitationException(s"Unsupported $bits-bit TIFF layout or predictor")
 
     val segmentCount = tiffTags.segmentCount
     val segmentSizes = Array.ofDim[Int](segmentCount)
@@ -106,45 +111,34 @@ object Decompressor {
       }
     }
 
-    val bits = tiffTags.bitsPerSample
-    val packed = bits != 1 && bits != tiffTags.bandType.bitsPerSample
-    if (packed) {
-      if (tiffTags.hasStripStorage() || (tiffTags.rowSize.toLong * bits) % 8 != 0 ||
-          tiffTags.nonBasicTags.fillOrder != 1 ||
-          tiffTags.nonBasicTags.predictor.exists(_ != Predictor.PREDICTOR_NONE))
-        throw new GeoTiffReaderLimitationException(s"Unsupported $bits-bit TIFF layout or predictor")
-
-      val base = tiffTags.compression match {
-        case Uncompressed => NoCompressor
-        case LZWCoded => new LZWDecompressor(segmentSizes) {
-          override private[compression] def validateSegmentLength: Boolean = true
-        }
-        case ZLibCoded | PkZipCoded => new DeflateDecompressor(segmentSizes) {
-          override private[compression] def validateSegmentLength: Boolean = true
-        }
-        case PackBitsCoded => new PackBitsDecompressor(segmentSizes) {
-          override private[compression] def validateSegmentLength: Boolean = true
-        }
-        case ZStdCoded => ZStdCompression.createDecompressor
-        case compression =>
-          throw new GeoTiffReaderLimitationException(s"Unsupported compression $compression for $bits-bit TIFF")
-      }
-      return new PackedUnsignedDecompressor(base, segmentSizes, bits, tiffTags.bandType.bytesPerSample, byteOrder)
-    }
+    def withSampleUnpacking(decompressor: Decompressor)(notPackedTransform: Decompressor => Decompressor): Decompressor =
+      if (isPacked)
+        new PackedUnsignedDecompressor(
+          decompressor,
+          segmentSizes,
+          bits,
+          tiffTags.bandType.bytesPerSample,
+          byteOrder
+        )
+      else
+        notPackedTransform(decompressor)
 
     tiffTags.compression match {
       case Uncompressed =>
-        checkEndian(NoCompressor)
+        withSampleUnpacking(NoCompressor)(checkEndian)
       case LZWCoded =>
-        checkPredictor(LZWDecompressor(segmentSizes))
+        withSampleUnpacking(LZWDecompressor.createDecompressor(segmentSizes, validateSegmentLength = isPacked))(checkPredictor)
       case ZLibCoded | PkZipCoded =>
-        checkPredictor(DeflateCompression.createDecompressor(segmentSizes))
+        withSampleUnpacking(DeflateCompression.createDecompressor(segmentSizes, validateSegmentLength = isPacked))(checkPredictor)
       case PackBitsCoded =>
-        checkEndian(PackBitsDecompressor(segmentSizes))
+        withSampleUnpacking(PackBitsDecompressor.createDecompressor(segmentSizes, validateSegmentLength = isPacked))(checkEndian)
+      case JpegCoded if isPacked =>
+        val msg = s"compression type JPEG is not supported for $bits-bit samples by this reader."
+        throw new GeoTiffReaderLimitationException(msg)
       case JpegCoded =>
         checkEndian(JpegDecompressor(tiffTags))
       case ZStdCoded =>
-        checkPredictor(ZStdCompression.createDecompressor)
+        withSampleUnpacking(ZStdCompression.createDecompressor)(checkPredictor)
 
       // Unsupported compression types
       case HuffmanCoded =>
