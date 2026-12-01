@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Read tiled GeoTIFFs with packed unsigned 2–7, 9–15, or 17–31 bit samples and overviews; write them using standard 8-, 16-, or 32-bit samples. [#3655](https://github.com/locationtech/geotrellis/issues/3655)
+- GeoTiff reader: custom bit per sample [#3656](https://github.com/locationtech/geotrellis/pull/3656)
+  - Read tiled GeoTIFFs with packed unsigned 2–7, 9–15, or 17–31 bit samples, including overviews [#3655](https://github.com/locationtech/geotrellis/issues/3655)
+  - Support uncompressed, LZW, Deflate, PackBits and ZStd compressed packed samples, and GDAL's byte order for 24-bit samples
+  - Write packed samples using standard 8-, 16-, or 32-bit samples
+  - Keep each overview's own decompressor when re-wrapping overview tiles
 - GeoTiff Reader: custom bits per sample improvements [#3657](https://github.com/locationtech/geotrellis/pull/3657)
+  - Detect odd bits per sample with GDAL's rule (any integer width other than 1, 8, 16, 32 or 64 bits)
+  - Reject signed and undefined-format odd-width samples with a `GeoTiffReaderLimitationException` instead of a generic band type error
+  - Read odd-width samples stored with `FillOrder = 2` (least significant bit first)
+  - Fix `TiffTags.rowsInStrip` for band-interleaved striped GeoTIFFs: the last strip of every band can be shorter, not only the last strip of the file
+  - Re-encode odd-width samples on write with the GeoTiff's `options.compression` instead of always Deflate
 - Scala3 syntax usage [#3631](https://github.com/locationtech/geotrellis/pull/3631)
 - Kind Projector underscore syntax adoption [#3632](https://github.com/locationtech/geotrellis/pull/3632)
 - Scala 3 support [#3633](https://github.com/locationtech/geotrellis/pull/3633)
