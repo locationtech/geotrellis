@@ -112,7 +112,13 @@ object Decompressor {
     val segmentCount = tiffTags.segmentCount
     val segmentSizes = Array.ofDim[Int](segmentCount)
     val bandCount = tiffTags.bandCount
-    if(!tiffTags.hasPixelInterleave || bandCount == 1) {
+    if (hasOddBitsPerSample) {
+      // Odd-width rows are padded to a whole byte, which imageSegmentByteSize does not account for.
+      val rowBytes = tiffTags.segmentRowBytes
+      cfor(0)(_ < segmentCount, _ + 1) { i =>
+        segmentSizes(i) = tiffTags.rowsInSegment(i) * rowBytes
+      }
+    } else if(!tiffTags.hasPixelInterleave || bandCount == 1) {
       cfor(0)(_ < segmentCount, _ + 1) { i =>
         segmentSizes(i) = tiffTags.imageSegmentByteSize(i).toInt
       }
@@ -127,6 +133,7 @@ object Decompressor {
         UnsignedOddBitsDecompressor(
           decompressor,
           segmentSizes,
+          tiffTags.segmentRowSamples,
           bits,
           tiffTags.bandType.bytesPerSample,
           byteOrder

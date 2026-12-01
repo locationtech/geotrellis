@@ -150,7 +150,7 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
         }
         val bytesPerSample = if (bits < 8) 1 else if (bits < 16) 2 else 4
         val unpacker = UnsignedOddBitsDecompressor(
-          NoCompressor, Array(packed.length), bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
+          NoCompressor, Array(packed.length), values.length, bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
         )
         val unpacked = unpacker.decompress(packed, 0)
         for (i <- values.indices) {
@@ -162,10 +162,33 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
       }
     }
 
-    it("rejects striped packed samples rather than ignoring row padding") {
+    it("reads striped samples with byte-padded rows") {
+      // A single 3-bit strip: 19 * 3 = 57 bits per row, padded to 8 bytes.
       val file = Paths.get(getClass.getResource("/odd-bits-u3-striped.tif").toURI).toString
-      val error = intercept[GeoTiffReaderLimitationException] { GeoTiffReader.readSingleband(file) }
-      error.getMessage should include ("3-bit")
+      for (streaming <- Seq(false, true)) {
+        val tiff = GeoTiffReader.readSingleband(file, streaming)
+        for (written <- Seq(tiff, GeoTiffReader.readSingleband(tiff.toByteArray)); row <- 0 until 18; col <- 0 until 19)
+          withClue(s"pixel ($col, $row): ") { written.tile.get(col, row) shouldBe ((row * 19 + col) & 7) }
+      }
+    }
+
+    it("reads striped samples with a shorter last strip of every band") {
+      // RowsPerStrip = 5 over 18 rows. Pixel interleave pads 19 * 3 * 5 = 285 bits per row to 36 bytes;
+      // band interleave pads 19 * 11 = 209 bits per row to 27 bytes, and repeats the strips per band.
+      for ((bits, interleave) <- Seq((5, "pixel"), (11, "band")); streaming <- Seq(false, true)) {
+        val file = Paths.get(getClass.getResource(s"/odd-bits-u$bits-deflate-$interleave-striped.tif").toURI).toString
+        TiffTags.read(file).hasStripStorage() shouldBe true
+        val source = GeoTiffReader.readMultiband(file, streaming)
+        check(source, bits, 3)
+        check(GeoTiffReader.readMultiband(source.toByteArray), bits, 3)
+      }
+    }
+
+    it("drops the padding bits at the end of every row") {
+      // Two rows of three 3-bit samples (9 bits, padded to 2 bytes): 7 1 5 | 2 6 3.
+      val packed = Array[Byte](0xe6.toByte, 0x80.toByte, 0x59.toByte, 0x80.toByte)
+      val unpacker = UnsignedOddBitsDecompressor(NoCompressor, Array(packed.length), 3, 3, 1, ByteOrder.BIG_ENDIAN)
+      unpacker.decompress(packed, 0) shouldBe Array[Byte](7, 1, 5, 2, 6, 3)
     }
 
     it("treats integer samples at non-native widths as odd bits per sample") {
