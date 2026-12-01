@@ -119,16 +119,13 @@ case class TiffTags(
           val imageLength = rows
           val numberOfStrips = stripByteCounts.length
           val rest = imageLength % rowsPerStrip
-          // Pixel-interleaved files store a single run of strips holding every band. Band-interleaved
-          // files store one run of StripsPerImage strips per band, so every
-          // band's run ends with its own, possibly shorter, strip.
-          val stripsPerBand: Long =
-            if (hasPixelInterleave) numberOfStrips
-            else (imageLength + rowsPerStrip - 1) / rowsPerStrip
+          // StripsPerImage (TIFF 6.0). Pixel-interleaved files have exactly these strips; band-interleaved
+          // files repeat them once per band, so every band's last strip may be shorter.
+          val stripsPerImage = (imageLength + rowsPerStrip - 1) / rowsPerStrip
 
           if (index < 0 || index >= numberOfStrips) {
             throw new IllegalArgumentException("index is bad.")
-          } else if (index % stripsPerBand == stripsPerBand - 1) {
+          } else if (index % stripsPerImage == stripsPerImage - 1) {
             Some(if (rest == 0) rowsPerStrip else rest)
           } else {
             Some(rowsPerStrip)
