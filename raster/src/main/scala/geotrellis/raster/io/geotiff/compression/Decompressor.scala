@@ -17,6 +17,7 @@
 package geotrellis.raster.io.geotiff.compression
 
 import geotrellis.raster.io.geotiff.tags.*
+import geotrellis.raster.io.geotiff.tags.codes.SampleFormat
 import geotrellis.raster.io.geotiff.reader.{GeoTiffReaderLimitationException, MalformedGeoTiffException}
 import java.nio.ByteOrder
 import spire.syntax.cfor.*
@@ -94,6 +95,11 @@ object Decompressor {
 
     val bits = tiffTags.bitsPerSample
     val isPacked = tiffTags.isPacked
+
+    // GDAL also opens signed packed samples, but reads them as unsigned; reject them instead:
+    // https://github.com/OSGeo/gdal/blob/92efe385040845f5cea42b4222a165ee959732a1/frmts/gtiff/gtiffoddbitsband.cpp#L26-L48
+    if (isPacked && tiffTags.sampleFormat != SampleFormat.UnsignedInt)
+      throw new GeoTiffReaderLimitationException(s"Only unsigned $bits-bit samples are supported")
 
     if (isPacked && tiffTags.hasNotSupportedPackedLayout)
       throw new GeoTiffReaderLimitationException(s"Unsupported $bits-bit TIFF layout or predictor")

@@ -150,9 +150,17 @@ case class TiffTags(
   def bitsPerSample: Int =
     (this.focus(_.basicTags.bitsPerSample).get)
 
-  /** True when samples are bit-packed at a width narrower than their storage band type */
+  def sampleFormat: Int =
+    (this.focus(_.dataSampleFormatTags.sampleFormat).get)
+
+  /** True for integer samples at a non-native width (anything but 8, 16, 32 or 64 bits).
+    * Mirrors GDAL's bTreatAsOdd rule:
+    * https://github.com/OSGeo/gdal/blob/92efe385040845f5cea42b4222a165ee959732a1/frmts/gtiff/gtiffdataset_read.cpp#L5115-L5135
+    */
   def isPacked: Boolean =
-    bitsPerSample != 1 && bitsPerSample != bandType.bitsPerSample
+    sampleFormat != SampleFormat.FloatingPoint &&
+      bitsPerSample != 1 &&
+      bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32 && bitsPerSample != 64
 
   /** Not supported is a strip storage, non byte-aligned rows, a non-default fill order, or predictor. */
   def hasNotSupportedPackedLayout: Boolean =
@@ -228,9 +236,6 @@ case class TiffTags(
     }
 
   def bandType: BandType = {
-    val sampleFormat =
-      (this.focus(_.dataSampleFormatTags.sampleFormat).get)
-
     BandType(bitsPerSample, sampleFormat)
   }
 

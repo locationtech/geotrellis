@@ -21,7 +21,7 @@ import geotrellis.raster.geotiff.GeoTiffRasterSource
 import geotrellis.raster.io.geotiff.*
 import geotrellis.raster.io.geotiff.compression.*
 import geotrellis.raster.io.geotiff.tags.TiffTags
-import geotrellis.raster.io.geotiff.tags.codes.SampleFormat.{SignedInt, UnsignedInt}
+import geotrellis.raster.io.geotiff.tags.codes.SampleFormat.{FloatingPoint, SignedInt, Undefined, UnsignedInt}
 import geotrellis.raster.io.geotiff.writer.GeoTiffWriter
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatest.matchers.should.Matchers
@@ -141,6 +141,33 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
       val file = Paths.get(getClass.getResource("/packed-u3-striped.tif").toURI).toString
       val error = intercept[GeoTiffReaderLimitationException] { GeoTiffReader.readSingleband(file) }
       error.getMessage should include ("3-bit")
+    }
+
+    it("treats integer samples at non-native widths as packed") {
+      val tags = TiffTags.read(path(9, "lzw", "pixel"))
+      def withFormat(bits: Int, format: Int): TiffTags =
+        tags.copy(
+          basicTags = tags.basicTags.copy(bitsPerSample = bits),
+          dataSampleFormatTags = tags.dataSampleFormatTags.copy(sampleFormat = format)
+        )
+      val expected = Seq(
+        (2, UnsignedInt, true), (12, UnsignedInt, true), (24, UnsignedInt, true), (31, UnsignedInt, true),
+        (12, SignedInt, true), (12, Undefined, true),
+        (1, UnsignedInt, false), (8, UnsignedInt, false), (16, SignedInt, false),
+        (32, UnsignedInt, false), (64, UnsignedInt, false),
+        (24, FloatingPoint, false), (32, FloatingPoint, false)
+      )
+      for ((bits, format, packed) <- expected)
+        withClue(s"$bits bits, sample format $format: ") { withFormat(bits, format).isPacked shouldBe packed }
+    }
+
+    it("rejects signed and undefined packed samples") {
+      val tags = TiffTags.read(path(9, "lzw", "pixel"))
+      for (format <- Seq(SignedInt, Undefined)) {
+        val tiff = tags.copy(dataSampleFormatTags = tags.dataSampleFormatTags.copy(sampleFormat = format))
+        val error = intercept[GeoTiffReaderLimitationException] { Decompressor(tiff, ByteOrder.BIG_ENDIAN) }
+        error.getMessage should include ("Only unsigned 9-bit samples are supported")
+      }
     }
 
     it("rejects unsupported fill order, predictor, and compression") {
