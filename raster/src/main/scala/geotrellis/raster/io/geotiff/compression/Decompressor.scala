@@ -113,7 +113,7 @@ object Decompressor {
 
     def withSampleUnpacking(decompressor: Decompressor)(notPackedTransform: Decompressor => Decompressor): Decompressor =
       if (isPacked)
-        new PackedUnsignedDecompressor(
+        PackedUnsignedDecompressor(
           decompressor,
           segmentSizes,
           bits,

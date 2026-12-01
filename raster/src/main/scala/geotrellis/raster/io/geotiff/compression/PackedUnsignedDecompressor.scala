@@ -20,7 +20,7 @@ import geotrellis.raster.io.geotiff.reader.MalformedGeoTiffException
 import java.nio.ByteOrder
 
 /** Unpacks MSB-first unsigned samples into big-endian byte-aligned samples. */
-class PackedUnsignedDecompressor(
+case class PackedUnsignedDecompressor(
   underlying: Decompressor,
   segmentSizes: Array[Int],
   bitsPerSample: Int,

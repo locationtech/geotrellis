@@ -124,7 +124,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
             packed(pos / 8) = (packed(pos / 8) | (1 << (7 - pos % 8))).toByte
         }
         val bytesPerSample = if (bits < 8) 1 else if (bits < 16) 2 else 4
-        val unpacker = new PackedUnsignedDecompressor(
+        val unpacker = PackedUnsignedDecompressor(
           NoCompressor, Array(packed.length), bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
         )
         val unpacked = unpacker.decompress(packed, 0)
