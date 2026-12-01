@@ -39,6 +39,13 @@ case class DeflateCompression(level: Int = Deflater.DEFAULT_COMPRESSION) extends
 
   def createDecompressor(segmentSizes: Array[Int]): DeflateDecompressor =
     new DeflateDecompressor(segmentSizes)
+
+  /** With validateSegmentLength, fails on segments that do not decode to exactly the expected length. */
+  private[compression] def createDecompressor(segmentSizes: Array[Int], validateSegmentLength: Boolean): DeflateDecompressor =
+    if (!validateSegmentLength) new DeflateDecompressor(segmentSizes)
+    else new DeflateDecompressor(segmentSizes) {
+      override private[compression] def validateSegmentLength: Boolean = true
+    }
 }
 
 object DeflateCompression extends DeflateCompression(Deflater.DEFAULT_COMPRESSION) {

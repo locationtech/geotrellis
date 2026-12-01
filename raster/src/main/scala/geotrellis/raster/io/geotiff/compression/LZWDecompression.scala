@@ -27,6 +27,13 @@ import spire.syntax.cfor.*
 object LZWDecompressor {
   def apply(segmentSizes: Array[Int]): LZWDecompressor =
     new LZWDecompressor(segmentSizes)
+
+  /** With validateSegmentLength, fails on segments that do not decode to exactly the expected length. */
+  private[compression] def createDecompressor(segmentSizes: Array[Int], validateSegmentLength: Boolean): LZWDecompressor =
+    if (!validateSegmentLength) new LZWDecompressor(segmentSizes)
+    else new LZWDecompressor(segmentSizes) {
+      override private[compression] def validateSegmentLength: Boolean = true
+    }
 }
 
 class TokenTableEntry(val firstByte: Byte, val thisByte: Byte, val length: Int, val prev: TokenTableEntry = null) {

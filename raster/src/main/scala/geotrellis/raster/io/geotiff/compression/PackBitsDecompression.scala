@@ -23,6 +23,13 @@ import geotrellis.raster.io.geotiff.reader.MalformedGeoTiffException
 object PackBitsDecompressor {
   def apply(segmentSizes: Array[Int]): PackBitsDecompressor =
     new PackBitsDecompressor(segmentSizes)
+
+  /** With validateSegmentLength, fails on segments that do not decode to exactly the expected length. */
+  private[compression] def createDecompressor(segmentSizes: Array[Int], validateSegmentLength: Boolean): PackBitsDecompressor =
+    if (!validateSegmentLength) new PackBitsDecompressor(segmentSizes)
+    else new PackBitsDecompressor(segmentSizes) {
+      override private[compression] def validateSegmentLength: Boolean = true
+    }
 }
 
 class PackBitsDecompressor(segmentSizes: Array[Int]) extends Decompressor {

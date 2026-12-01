@@ -21,7 +21,7 @@ import geotrellis.raster.geotiff.GeoTiffRasterSource
 import geotrellis.raster.io.geotiff.*
 import geotrellis.raster.io.geotiff.compression.*
 import geotrellis.raster.io.geotiff.tags.TiffTags
-import geotrellis.raster.io.geotiff.tags.codes.SampleFormat.{SignedInt, UnsignedInt}
+import geotrellis.raster.io.geotiff.tags.codes.SampleFormat.{FloatingPoint, SignedInt, Undefined, UnsignedInt}
 import geotrellis.raster.io.geotiff.writer.GeoTiffWriter
 import org.scalatest.funspec.AnyFunSpec
 import org.scalatest.matchers.should.Matchers
@@ -30,7 +30,7 @@ import java.nio.file.{Files, Paths}
 import java.nio.{ByteBuffer, ByteOrder}
 import java.util.zip.Inflater
 
-class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
+class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
   // GDAL-generated 19x18 big-endian TIFFs with 16x16 tiles.
   private val cases = Seq(
     (2, "none", "pixel", 1), (7, "packbits", "pixel", 1),
@@ -41,7 +41,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
   )
 
   private def path(bits: Int, compression: String, interleave: String): String =
-    Paths.get(getClass.getResource(s"/packed-u$bits-$compression-$interleave.tif").toURI).toString
+    Paths.get(getClass.getResource(s"/odd-bits-u$bits-$compression-$interleave.tif").toURI).toString
 
   // Matching 19x18 GDAL fixtures, with NoData and four overviews.
   private def fixture(name: String): String =
@@ -108,8 +108,33 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
       }
     }
 
+    it("reads FillOrder = 2 (least significant bit first) samples") {
+      // The GDAL fixtures above, rewritten by `tiffcp -f lsb2msb -c <compression>` (libtiff 4.7.2).
+      val fillOrderCases = Seq(
+        (2, "none", "pixel", 1), (7, "packbits", "pixel", 1),
+        (9, "lzw", "pixel", 1), (12, "zstd", "pixel", 1),
+        (14, "deflate", "pixel", 1), (5, "deflate", "pixel", 3)
+      )
+      for ((bits, compression, interleave, bands) <- fillOrderCases; streaming <- Seq(false, true)) {
+        val file = Paths.get(getClass.getResource(s"/odd-bits-u$bits-$compression-$interleave-lsb.tif").toURI).toString
+        TiffTags.read(file).fillOrder shouldBe 2
+        val source = GeoTiffReader.readMultiband(file, streaming)
+        check(source, bits, bands)
+        val written = source.toByteArray
+        TiffTags.read(written).fillOrder shouldBe 1
+        check(GeoTiffReader.readMultiband(written), bits, bands)
+      }
+    }
+
+    it("reverses the bit order of every byte") {
+      val bytes = Array[Byte](0x00, 0x01, 0x80.toByte, 0x0f, 0xf0.toByte, 0xb4.toByte, 0xff.toByte)
+      BitReversedDecompressor.reverseBits(bytes) shouldBe
+        Array[Byte](0x00, 0x80.toByte, 0x01, 0xf0.toByte, 0x0f, 0x2d, 0xff.toByte)
+      BitReversedDecompressor.reverseBits(BitReversedDecompressor.reverseBits(bytes)) shouldBe bytes
+    }
+
     it("reads GDAL's 24-bit samples in little-endian TIFFs") {
-      val file = Paths.get(getClass.getResource("/packed-u24-deflate-little.tif").toURI).toString
+      val file = Paths.get(getClass.getResource("/odd-bits-u24-deflate-little.tif").toURI).toString
       check(GeoTiffReader.readMultiband(file), 24, 1)
     }
 
@@ -124,7 +149,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
             packed(pos / 8) = (packed(pos / 8) | (1 << (7 - pos % 8))).toByte
         }
         val bytesPerSample = if (bits < 8) 1 else if (bits < 16) 2 else 4
-        val unpacker = new PackedUnsignedDecompressor(
+        val unpacker = UnsignedOddBitsDecompressor(
           NoCompressor, Array(packed.length), bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
         )
         val unpacked = unpacker.decompress(packed, 0)
@@ -138,15 +163,42 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
     }
 
     it("rejects striped packed samples rather than ignoring row padding") {
-      val file = Paths.get(getClass.getResource("/packed-u3-striped.tif").toURI).toString
+      val file = Paths.get(getClass.getResource("/odd-bits-u3-striped.tif").toURI).toString
       val error = intercept[GeoTiffReaderLimitationException] { GeoTiffReader.readSingleband(file) }
       error.getMessage should include ("3-bit")
+    }
+
+    it("treats integer samples at non-native widths as odd bits per sample") {
+      val tags = TiffTags.read(path(9, "lzw", "pixel"))
+      def withFormat(bits: Int, format: Int): TiffTags =
+        tags.copy(
+          basicTags = tags.basicTags.copy(bitsPerSample = bits),
+          dataSampleFormatTags = tags.dataSampleFormatTags.copy(sampleFormat = format)
+        )
+      val expected = Seq(
+        (2, UnsignedInt, true), (12, UnsignedInt, true), (24, UnsignedInt, true), (31, UnsignedInt, true),
+        (12, SignedInt, true), (12, Undefined, true),
+        (1, UnsignedInt, false), (8, UnsignedInt, false), (16, SignedInt, false),
+        (32, UnsignedInt, false), (64, UnsignedInt, false),
+        (24, FloatingPoint, false), (32, FloatingPoint, false)
+      )
+      for ((bits, format, packed) <- expected)
+        withClue(s"$bits bits, sample format $format: ") { withFormat(bits, format).hasOddBitsPerSample shouldBe packed }
+    }
+
+    it("rejects signed and undefined packed samples") {
+      val tags = TiffTags.read(path(9, "lzw", "pixel"))
+      for (format <- Seq(SignedInt, Undefined)) {
+        val tiff = tags.copy(dataSampleFormatTags = tags.dataSampleFormatTags.copy(sampleFormat = format))
+        val error = intercept[GeoTiffReaderLimitationException] { Decompressor(tiff, ByteOrder.BIG_ENDIAN) }
+        error.getMessage should include ("Only unsigned 9-bit samples are supported")
+      }
     }
 
     it("rejects unsupported fill order, predictor, and compression") {
       val tags = TiffTags.read(path(9, "lzw", "pixel"))
       val invalid = Seq(
-        tags.copy(nonBasicTags = tags.nonBasicTags.copy(fillOrder = 2)),
+        tags.copy(nonBasicTags = tags.nonBasicTags.copy(fillOrder = 3)),
         tags.copy(nonBasicTags = tags.nonBasicTags.copy(predictor = Some(2))),
         tags.copy(basicTags = tags.basicTags.copy(compression = 7))
       )

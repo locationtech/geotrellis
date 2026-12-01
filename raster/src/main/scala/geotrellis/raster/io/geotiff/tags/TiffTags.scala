@@ -22,6 +22,7 @@ import geotrellis.proj4.{CRS, LatLng}
 import geotrellis.vector.Extent
 import geotrellis.raster.*
 import geotrellis.raster.io.geotiff.*
+import geotrellis.raster.io.geotiff.compression.Predictor
 import geotrellis.raster.io.geotiff.reader.{MalformedGeoTiffException, GeoTiffCSParser}
 import geotrellis.raster.io.geotiff.tags.*
 import geotrellis.raster.io.geotiff.tags.codes.*
@@ -116,15 +117,18 @@ case class TiffTags(
         case Some(stripByteCounts) => {
           val rowsPerStrip = (this.focus(_.basicTags.rowsPerStrip).get)
           val imageLength = rows
-          val numberOfStrips = stripByteCounts.size
+          val numberOfStrips = stripByteCounts.length
           val rest = imageLength % rowsPerStrip
+          // StripsPerImage (TIFF 6.0). Pixel-interleaved files have exactly these strips; band-interleaved
+          // files repeat them once per band, so every band's last strip may be shorter.
+          val stripsPerImage = (imageLength + rowsPerStrip - 1) / rowsPerStrip
 
-          if (index == numberOfStrips - 1) {
-            Some(if (rest == 0) rowsPerStrip else rest)
-          } else if (index >= 0 && index < numberOfStrips - 1) {
-            Some(rowsPerStrip)
-          } else {
+          if (index < 0 || index >= numberOfStrips) {
             throw new IllegalArgumentException("index is bad.")
+          } else if (index % stripsPerImage == stripsPerImage - 1) {
+            Some(if (rest == 0) rowsPerStrip else rest)
+          } else {
+            Some(rowsPerStrip)
           }
         }
         case None =>
@@ -148,6 +152,29 @@ case class TiffTags(
 
   def bitsPerSample: Int =
     (this.focus(_.basicTags.bitsPerSample).get)
+
+  def sampleFormat: Int =
+    (this.focus(_.dataSampleFormatTags.sampleFormat).get)
+
+  /** True for integer samples at a non-native width (anything but 8, 16, 32 or 64 bits).
+    * Mirrors GDAL's bTreatAsOdd rule:
+    * https://github.com/OSGeo/gdal/blob/92efe385040845f5cea42b4222a165ee959732a1/frmts/gtiff/gtiffdataset_read.cpp#L5115-L5135
+    */
+  def hasOddBitsPerSample: Boolean =
+    sampleFormat != SampleFormat.FloatingPoint &&
+      bitsPerSample != 1 &&
+      bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32 && bitsPerSample != 64
+
+  /** 1: most significant bit first (the default); 2: least significant bit first. */
+  def fillOrder: Int =
+    (this.focus(_.nonBasicTags.fillOrder).get)
+
+  /** Not supported is a strip storage, non byte-aligned rows, an invalid fill order, or predictor. */
+  def hasNotSupportedOddBitsLayout: Boolean =
+    hasStripStorage() ||
+      (rowSize.toLong * bitsPerSample) % 8 != 0 ||
+      (fillOrder != 1 && fillOrder != 2) ||
+      (this.focus(_.nonBasicTags.predictor).get).exists(_ != Predictor.PREDICTOR_NONE)
 
   def imageSegmentByteSize(index: Int): Long =
     {(imageSegmentBitsSize(index) + 7) / 8 }
@@ -216,9 +243,6 @@ case class TiffTags(
     }
 
   def bandType: BandType = {
-    val sampleFormat =
-      (this.focus(_.dataSampleFormatTags.sampleFormat).get)
-
     BandType(bitsPerSample, sampleFormat)
   }
 
