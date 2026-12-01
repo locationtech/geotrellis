@@ -17,7 +17,7 @@
 package geotrellis.raster.io.geotiff.writer
 
 import geotrellis.raster.io.geotiff.*
-import geotrellis.raster.io.geotiff.compression.{DeflateCompression, PackedUnsignedDecompressor}
+import geotrellis.raster.io.geotiff.compression.{Compression, Decompressor, PackedUnsignedDecompressor}
 import spire.syntax.cfor.*
 
 import java.io.ByteArrayOutputStream
@@ -27,7 +27,7 @@ import java.io.FileOutputStream
 import java.nio.ByteOrder
 
 object GeoTiffWriter {
-  def write(geoTiff: GeoTiffData, path: String): Unit = write(geoTiff, path, false)
+  def write(geoTiff: GeoTiffData, path: String): Unit = write(geoTiff, path, optimizedOrder = false)
 
   def write(geoTiff: GeoTiffData, path: String, optimizedOrder: Boolean): Unit = {
     val fos = new FileOutputStream(new File(path))
@@ -36,14 +36,14 @@ object GeoTiffWriter {
       try {
         new GeoTiffWriter(geoTiff, dos).write(optimizedOrder)
       } finally {
-        dos.close
+        dos.close()
       }
     } finally {
-      fos.close
+      fos.close()
     }
   }
 
-  def write(geoTiff: GeoTiffData): Array[Byte] = write(geoTiff, false)
+  def write(geoTiff: GeoTiffData): Array[Byte] = write(geoTiff, optimizedOrder = false)
 
   def write(geoTiff: GeoTiffData, optimizedOrder: Boolean): Array[Byte] = {
     val bos = new ByteArrayOutputStream()
@@ -53,47 +53,60 @@ object GeoTiffWriter {
         new GeoTiffWriter(geoTiff, dos).write(optimizedOrder)
         bos.toByteArray
       } finally {
-        dos.close
+        dos.close()
       }
     } finally {
-      bos.close
+      bos.close()
     }
   }
-}
 
-class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
-  private def normalize(source: GeoTiffData): GeoTiffData = new GeoTiffData {
+  private final case class RecompressedImageData(
+    cols: Int,
+    rows: Int,
+    bandType: BandType,
+    bandCount: Int,
+    segmentLayout: GeoTiffSegmentLayout,
+    segmentBytes: SegmentBytes,
+    decompressor: Decompressor
+  ) extends GeoTiffImageData
+
+  /** `source`, with its packed image data, and its overviews', re-encoded as byte-aligned samples. */
+  private final case class UnpackedGeoTiffData(source: GeoTiffData) extends GeoTiffData {
     val cellType = source.cellType
     def extent = source.extent
     def crs = source.crs
     def tags = source.tags
     def options = source.options
-    lazy val overviews: List[GeoTiffData] = source.overviews.map(normalize)
-
-    lazy val imageData: GeoTiffImageData = {
-      val original = source.imageData
-      original.decompressor match {
-        case unpacker: PackedUnsignedDecompressor =>
-          val compressor = DeflateCompression.createCompressor(original.segmentBytes.length)
-          val segments = Array.ofDim[Array[Byte]](original.segmentBytes.length)
-          original.segmentBytes.getSegments(segments.indices).foreach { case (i, bytes) =>
-            segments(i) = compressor.compress(unpacker.decompress(bytes, i), i)
-          }
-          new GeoTiffImageData {
-            def cols = original.cols
-            def rows = original.rows
-            def bandType = original.bandType
-            def bandCount = original.bandCount
-            def segmentLayout = original.segmentLayout
-            val segmentBytes: SegmentBytes = new ArraySegmentBytes(segments)
-            val decompressor = compressor.createDecompressor()
-          }
-        case _ => original
-      }
+    val overviews: List[GeoTiffData] = source.overviews.map(UnpackedGeoTiffData(_))
+    val imageData: GeoTiffImageData = source.imageData.decompressor match {
+      case _: PackedUnsignedDecompressor => recompress(source.imageData, options.compression)
+      case _ => source.imageData
     }
   }
 
-  private val geoTiff = normalize(source)
+  private def recompress(data: GeoTiffImageData, compression: Compression): GeoTiffImageData = {
+    val count = data.segmentBytes.length
+    val compressor = compression.createCompressor(count)
+    val segments = Array.ofDim[Array[Byte]](count)
+    data.segmentBytes.getSegments(0 until count).foreach { case (i, bytes) =>
+      segments(i) = compressor.compress(data.decompressor.decompress(bytes, i), i)
+    }
+    RecompressedImageData(
+      data.cols,
+      data.rows,
+      data.bandType,
+      data.bandCount,
+      data.segmentLayout,
+      new ArraySegmentBytes(segments),
+      compressor.createDecompressor()
+    )
+  }
+
+  private def ifds(geoTiff: GeoTiffData): List[GeoTiffData] = geoTiff :: geoTiff.overviews
+}
+
+class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
+  private val geoTiff: GeoTiffData = GeoTiffWriter.UnpackedGeoTiffData(source)
   implicit val toBytes: ToBytes =
     if(geoTiff.imageData.decompressor.byteOrder == ByteOrder.BIG_ENDIAN) {
       BigEndianToBytes
@@ -101,7 +114,7 @@ class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
       LittleEndianToBytes
     }
 
-  lazy val IFDs: List[GeoTiffData] = geoTiff :: geoTiff.overviews
+  lazy val IFDs: List[GeoTiffData] = GeoTiffWriter.ifds(geoTiff)
 
   // Used to immediately write values to our ultimate destination.
   var index: Long = 0
@@ -115,8 +128,8 @@ class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
   def writeDouble(value: Double): Unit = { writeBytes(toBytes(value)) }
 
   private def append(list: List[GeoTiffData]): Unit = {
-    val overviewsIter = (geoTiff +: geoTiff.overviews).iterator
-    overviewsIter.foreach(append(_, !overviewsIter.hasNext))
+    val ifds = list.iterator
+    ifds.foreach(append(_, !ifds.hasNext))
   }
 
   private def append(geoTiff: GeoTiffData, last: Boolean = true): Unit = {
@@ -376,7 +389,7 @@ class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
   }
 
   def write(optimizedOrder: Boolean = false): Unit = {
-    val sourceIFDs = source :: source.overviews
+    val sourceIFDs = GeoTiffWriter.ifds(source)
     if (sourceIFDs.exists(_.imageData.decompressor.isInstanceOf[PackedUnsignedDecompressor])) {
       val outputOrder = geoTiff.imageData.decompressor.byteOrder
       if (IFDs.exists(_.imageData.decompressor.byteOrder != outputOrder))

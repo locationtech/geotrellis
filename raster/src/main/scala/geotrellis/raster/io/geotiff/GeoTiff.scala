@@ -38,12 +38,10 @@ trait GeoTiffData {
   def options: GeoTiffOptions
 
   def pixelSampleType: Option[PixelSampleType] =
-    tags.headTags.get(Tags.AREA_OR_POINT).flatMap { aop =>
-      aop match {
-        case "AREA" => Some(PixelIsArea)
-        case "POINT" => Some(PixelIsPoint)
-        case _ => None
-      }
+    tags.headTags.get(Tags.AREA_OR_POINT).flatMap {
+      case "AREA" => Some(PixelIsArea)
+      case "POINT" => Some(PixelIsPoint)
+      case _ => None
     }
 }
 
