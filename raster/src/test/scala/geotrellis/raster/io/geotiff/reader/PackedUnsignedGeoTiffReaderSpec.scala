@@ -108,6 +108,31 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
       }
     }
 
+    it("reads FillOrder = 2 (least significant bit first) samples") {
+      // The GDAL fixtures above, rewritten by `tiffcp -f lsb2msb -c <compression>` (libtiff 4.7.2).
+      val fillOrderCases = Seq(
+        (2, "none", "pixel", 1), (7, "packbits", "pixel", 1),
+        (9, "lzw", "pixel", 1), (12, "zstd", "pixel", 1),
+        (14, "deflate", "pixel", 1), (5, "deflate", "pixel", 3)
+      )
+      for ((bits, compression, interleave, bands) <- fillOrderCases; streaming <- Seq(false, true)) {
+        val file = Paths.get(getClass.getResource(s"/packed-u$bits-$compression-$interleave-lsb.tif").toURI).toString
+        TiffTags.read(file).fillOrder shouldBe 2
+        val source = GeoTiffReader.readMultiband(file, streaming)
+        check(source, bits, bands)
+        val written = source.toByteArray
+        TiffTags.read(written).fillOrder shouldBe 1
+        check(GeoTiffReader.readMultiband(written), bits, bands)
+      }
+    }
+
+    it("reverses the bit order of every byte") {
+      val bytes = Array[Byte](0x00, 0x01, 0x80.toByte, 0x0f, 0xf0.toByte, 0xb4.toByte, 0xff.toByte)
+      BitReversedDecompressor.reverseBits(bytes) shouldBe
+        Array[Byte](0x00, 0x80.toByte, 0x01, 0xf0.toByte, 0x0f, 0x2d, 0xff.toByte)
+      BitReversedDecompressor.reverseBits(BitReversedDecompressor.reverseBits(bytes)) shouldBe bytes
+    }
+
     it("reads GDAL's 24-bit samples in little-endian TIFFs") {
       val file = Paths.get(getClass.getResource("/packed-u24-deflate-little.tif").toURI).toString
       check(GeoTiffReader.readMultiband(file), 24, 1)
@@ -173,7 +198,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
     it("rejects unsupported fill order, predictor, and compression") {
       val tags = TiffTags.read(path(9, "lzw", "pixel"))
       val invalid = Seq(
-        tags.copy(nonBasicTags = tags.nonBasicTags.copy(fillOrder = 2)),
+        tags.copy(nonBasicTags = tags.nonBasicTags.copy(fillOrder = 3)),
         tags.copy(nonBasicTags = tags.nonBasicTags.copy(predictor = Some(2))),
         tags.copy(basicTags = tags.basicTags.copy(compression = 7))
       )

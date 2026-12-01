@@ -162,11 +162,15 @@ case class TiffTags(
       bitsPerSample != 1 &&
       bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32 && bitsPerSample != 64
 
-  /** Not supported is a strip storage, non byte-aligned rows, a non-default fill order, or predictor. */
+  /** 1: most significant bit first (the default); 2: least significant bit first. */
+  def fillOrder: Int =
+    (this.focus(_.nonBasicTags.fillOrder).get)
+
+  /** Not supported is a strip storage, non byte-aligned rows, an invalid fill order, or predictor. */
   def hasNotSupportedPackedLayout: Boolean =
     hasStripStorage() ||
       (rowSize.toLong * bitsPerSample) % 8 != 0 ||
-      (this.focus(_.nonBasicTags.fillOrder).get) != 1 ||
+      (fillOrder != 1 && fillOrder != 2) ||
       (this.focus(_.nonBasicTags.predictor).get).exists(_ != Predictor.PREDICTOR_NONE)
 
   def imageSegmentByteSize(index: Int): Long =

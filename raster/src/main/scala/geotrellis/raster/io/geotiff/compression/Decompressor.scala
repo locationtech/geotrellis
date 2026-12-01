@@ -72,6 +72,8 @@ trait Decompressor extends Serializable {
       def decompress(bytes: Array[Byte], segmentIndex: Int): Array[Byte] =
         predictor.decode(Decompressor.this.decompress(bytes, segmentIndex), segmentIndex)
     }
+
+  def withBitReversal: Decompressor = BitReversedDecompressor(this)
 }
 
 object Decompressor {
@@ -120,7 +122,7 @@ object Decompressor {
     def withSampleUnpacking(decompressor: Decompressor)(notPackedTransform: Decompressor => Decompressor): Decompressor =
       if (isPacked)
         PackedUnsignedDecompressor(
-          decompressor,
+          if (tiffTags.fillOrder == 2) decompressor.withBitReversal else decompressor,
           segmentSizes,
           bits,
           tiffTags.bandType.bytesPerSample,
