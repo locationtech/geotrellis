@@ -96,14 +96,14 @@ object Decompressor {
     }
 
     val bits = tiffTags.bitsPerSample
-    val isPacked = tiffTags.isPacked
+    val hasOddBitsPerSample = tiffTags.hasOddBitsPerSample
 
     // GDAL also opens signed packed samples, but reads them as unsigned; reject them instead:
     // https://github.com/OSGeo/gdal/blob/92efe385040845f5cea42b4222a165ee959732a1/frmts/gtiff/gtiffoddbitsband.cpp#L26-L48
-    if (isPacked && tiffTags.sampleFormat != SampleFormat.UnsignedInt)
+    if (hasOddBitsPerSample && tiffTags.sampleFormat != SampleFormat.UnsignedInt)
       throw new GeoTiffReaderLimitationException(s"Only unsigned $bits-bit samples are supported")
 
-    if (isPacked && tiffTags.hasNotSupportedPackedLayout)
+    if (hasOddBitsPerSample && tiffTags.hasNotSupportedOddBitsLayout)
       throw new GeoTiffReaderLimitationException(s"Unsupported $bits-bit TIFF layout or predictor")
 
     val segmentCount = tiffTags.segmentCount
@@ -119,9 +119,9 @@ object Decompressor {
       }
     }
 
-    def withSampleUnpacking(decompressor: Decompressor)(notPackedTransform: Decompressor => Decompressor): Decompressor =
-      if (isPacked)
-        PackedUnsignedDecompressor(
+    def withOddBitsUnpacking(decompressor: Decompressor)(notOddBitsTransform: Decompressor => Decompressor): Decompressor =
+      if (hasOddBitsPerSample)
+        UnsignedOddBitsDecompressor(
           if (tiffTags.fillOrder == 2) decompressor.withBitReversal else decompressor,
           segmentSizes,
           bits,
@@ -129,24 +129,24 @@ object Decompressor {
           byteOrder
         )
       else
-        notPackedTransform(decompressor)
+        notOddBitsTransform(decompressor)
 
     tiffTags.compression match {
       case Uncompressed =>
-        withSampleUnpacking(NoCompressor)(checkEndian)
+        withOddBitsUnpacking(NoCompressor)(checkEndian)
       case LZWCoded =>
-        withSampleUnpacking(LZWDecompressor.createDecompressor(segmentSizes, validateSegmentLength = isPacked))(checkPredictor)
+        withOddBitsUnpacking(LZWDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample))(checkPredictor)
       case ZLibCoded | PkZipCoded =>
-        withSampleUnpacking(DeflateCompression.createDecompressor(segmentSizes, validateSegmentLength = isPacked))(checkPredictor)
+        withOddBitsUnpacking(DeflateCompression.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample))(checkPredictor)
       case PackBitsCoded =>
-        withSampleUnpacking(PackBitsDecompressor.createDecompressor(segmentSizes, validateSegmentLength = isPacked))(checkEndian)
-      case JpegCoded if isPacked =>
+        withOddBitsUnpacking(PackBitsDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample))(checkEndian)
+      case JpegCoded if hasOddBitsPerSample =>
         val msg = s"compression type JPEG is not supported for $bits-bit samples by this reader."
         throw new GeoTiffReaderLimitationException(msg)
       case JpegCoded =>
         checkEndian(JpegDecompressor(tiffTags))
       case ZStdCoded =>
-        withSampleUnpacking(ZStdCompression.createDecompressor)(checkPredictor)
+        withOddBitsUnpacking(ZStdCompression.createDecompressor)(checkPredictor)
 
       // Unsupported compression types
       case HuffmanCoded =>

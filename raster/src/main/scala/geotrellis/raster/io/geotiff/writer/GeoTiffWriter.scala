@@ -17,7 +17,7 @@
 package geotrellis.raster.io.geotiff.writer
 
 import geotrellis.raster.io.geotiff.*
-import geotrellis.raster.io.geotiff.compression.{Compression, Decompressor, PackedUnsignedDecompressor}
+import geotrellis.raster.io.geotiff.compression.{Compression, Decompressor, UnsignedOddBitsDecompressor}
 import spire.syntax.cfor.*
 
 import java.io.ByteArrayOutputStream
@@ -79,7 +79,7 @@ object GeoTiffWriter {
     def options = source.options
     val overviews: List[GeoTiffData] = source.overviews.map(UnpackedGeoTiffData(_))
     val imageData: GeoTiffImageData = source.imageData.decompressor match {
-      case _: PackedUnsignedDecompressor => recompress(source.imageData, options.compression)
+      case _: UnsignedOddBitsDecompressor => recompress(source.imageData, options.compression)
       case _ => source.imageData
     }
   }
@@ -390,7 +390,7 @@ class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
 
   def write(optimizedOrder: Boolean = false): Unit = {
     val sourceIFDs = GeoTiffWriter.ifds(source)
-    if (sourceIFDs.exists(_.imageData.decompressor.isInstanceOf[PackedUnsignedDecompressor])) {
+    if (sourceIFDs.exists(_.imageData.decompressor.isInstanceOf[UnsignedOddBitsDecompressor])) {
       val outputOrder = geoTiff.imageData.decompressor.byteOrder
       if (IFDs.exists(_.imageData.decompressor.byteOrder != outputOrder))
         throw new IllegalArgumentException("Cannot write packed TIFF with mixed output byte orders")

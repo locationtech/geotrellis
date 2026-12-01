@@ -163,7 +163,7 @@ case class TiffTags(
     * Mirrors GDAL's bTreatAsOdd rule:
     * https://github.com/OSGeo/gdal/blob/92efe385040845f5cea42b4222a165ee959732a1/frmts/gtiff/gtiffdataset_read.cpp#L5115-L5135
     */
-  def isPacked: Boolean =
+  def hasOddBitsPerSample: Boolean =
     sampleFormat != SampleFormat.FloatingPoint &&
       bitsPerSample != 1 &&
       bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32 && bitsPerSample != 64
@@ -173,7 +173,7 @@ case class TiffTags(
     (this.focus(_.nonBasicTags.fillOrder).get)
 
   /** Not supported is a strip storage, non byte-aligned rows, an invalid fill order, or predictor. */
-  def hasNotSupportedPackedLayout: Boolean =
+  def hasNotSupportedOddBitsLayout: Boolean =
     hasStripStorage() ||
       (rowSize.toLong * bitsPerSample) % 8 != 0 ||
       (fillOrder != 1 && fillOrder != 2) ||

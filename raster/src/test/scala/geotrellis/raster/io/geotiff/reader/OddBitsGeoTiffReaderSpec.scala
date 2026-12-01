@@ -30,7 +30,7 @@ import java.nio.file.{Files, Paths}
 import java.nio.{ByteBuffer, ByteOrder}
 import java.util.zip.Inflater
 
-class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
+class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
   // GDAL-generated 19x18 big-endian TIFFs with 16x16 tiles.
   private val cases = Seq(
     (2, "none", "pixel", 1), (7, "packbits", "pixel", 1),
@@ -41,7 +41,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
   )
 
   private def path(bits: Int, compression: String, interleave: String): String =
-    Paths.get(getClass.getResource(s"/packed-u$bits-$compression-$interleave.tif").toURI).toString
+    Paths.get(getClass.getResource(s"/odd-bits-u$bits-$compression-$interleave.tif").toURI).toString
 
   // Matching 19x18 GDAL fixtures, with NoData and four overviews.
   private def fixture(name: String): String =
@@ -116,7 +116,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
         (14, "deflate", "pixel", 1), (5, "deflate", "pixel", 3)
       )
       for ((bits, compression, interleave, bands) <- fillOrderCases; streaming <- Seq(false, true)) {
-        val file = Paths.get(getClass.getResource(s"/packed-u$bits-$compression-$interleave-lsb.tif").toURI).toString
+        val file = Paths.get(getClass.getResource(s"/odd-bits-u$bits-$compression-$interleave-lsb.tif").toURI).toString
         TiffTags.read(file).fillOrder shouldBe 2
         val source = GeoTiffReader.readMultiband(file, streaming)
         check(source, bits, bands)
@@ -134,7 +134,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
     }
 
     it("reads GDAL's 24-bit samples in little-endian TIFFs") {
-      val file = Paths.get(getClass.getResource("/packed-u24-deflate-little.tif").toURI).toString
+      val file = Paths.get(getClass.getResource("/odd-bits-u24-deflate-little.tif").toURI).toString
       check(GeoTiffReader.readMultiband(file), 24, 1)
     }
 
@@ -149,7 +149,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
             packed(pos / 8) = (packed(pos / 8) | (1 << (7 - pos % 8))).toByte
         }
         val bytesPerSample = if (bits < 8) 1 else if (bits < 16) 2 else 4
-        val unpacker = PackedUnsignedDecompressor(
+        val unpacker = UnsignedOddBitsDecompressor(
           NoCompressor, Array(packed.length), bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
         )
         val unpacked = unpacker.decompress(packed, 0)
@@ -163,12 +163,12 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
     }
 
     it("rejects striped packed samples rather than ignoring row padding") {
-      val file = Paths.get(getClass.getResource("/packed-u3-striped.tif").toURI).toString
+      val file = Paths.get(getClass.getResource("/odd-bits-u3-striped.tif").toURI).toString
       val error = intercept[GeoTiffReaderLimitationException] { GeoTiffReader.readSingleband(file) }
       error.getMessage should include ("3-bit")
     }
 
-    it("treats integer samples at non-native widths as packed") {
+    it("treats integer samples at non-native widths as odd bits per sample") {
       val tags = TiffTags.read(path(9, "lzw", "pixel"))
       def withFormat(bits: Int, format: Int): TiffTags =
         tags.copy(
@@ -183,7 +183,7 @@ class PackedUnsignedGeoTiffReaderSpec extends AnyFunSpec with Matchers {
         (24, FloatingPoint, false), (32, FloatingPoint, false)
       )
       for ((bits, format, packed) <- expected)
-        withClue(s"$bits bits, sample format $format: ") { withFormat(bits, format).isPacked shouldBe packed }
+        withClue(s"$bits bits, sample format $format: ") { withFormat(bits, format).hasOddBitsPerSample shouldBe packed }
     }
 
     it("rejects signed and undefined packed samples") {

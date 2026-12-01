@@ -19,8 +19,10 @@ package geotrellis.raster.io.geotiff.compression
 import geotrellis.raster.io.geotiff.reader.MalformedGeoTiffException
 import java.nio.ByteOrder
 
-/** Unpacks MSB-first unsigned samples into big-endian byte-aligned samples. */
-case class PackedUnsignedDecompressor(
+/** Widens unsigned samples of odd widths (stored as an MSB-first bit stream, as TIFF stores every width)
+  * into big-endian samples of their native storage size.
+  */
+case class UnsignedOddBitsDecompressor(
   underlying: Decompressor,
   segmentSizes: Array[Int],
   bitsPerSample: Int,
