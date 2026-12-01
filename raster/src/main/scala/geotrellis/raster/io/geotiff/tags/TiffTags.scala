@@ -117,15 +117,21 @@ case class TiffTags(
         case Some(stripByteCounts) => {
           val rowsPerStrip = (this.focus(_.basicTags.rowsPerStrip).get)
           val imageLength = rows
-          val numberOfStrips = stripByteCounts.size
+          val numberOfStrips = stripByteCounts.length
           val rest = imageLength % rowsPerStrip
+          // Pixel-interleaved files store a single run of strips holding every band. Band-interleaved
+          // files store one run of StripsPerImage strips per band, so every
+          // band's run ends with its own, possibly shorter, strip.
+          val stripsPerBand: Long =
+            if (hasPixelInterleave) numberOfStrips
+            else (imageLength + rowsPerStrip - 1) / rowsPerStrip
 
-          if (index == numberOfStrips - 1) {
-            Some(if (rest == 0) rowsPerStrip else rest)
-          } else if (index >= 0 && index < numberOfStrips - 1) {
-            Some(rowsPerStrip)
-          } else {
+          if (index < 0 || index >= numberOfStrips) {
             throw new IllegalArgumentException("index is bad.")
+          } else if (index % stripsPerBand == stripsPerBand - 1) {
+            Some(if (rest == 0) rowsPerStrip else rest)
+          } else {
+            Some(rowsPerStrip)
           }
         }
         case None =>
