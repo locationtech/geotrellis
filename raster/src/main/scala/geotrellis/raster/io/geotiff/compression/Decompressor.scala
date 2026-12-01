@@ -74,6 +74,9 @@ trait Decompressor extends Serializable {
     }
 
   def withBitReversal: Decompressor = BitReversedDecompressor(this)
+
+  def withFillOrder(tiffTags: TiffTags): Decompressor =
+    if (tiffTags.hasOddBitsPerSample && tiffTags.fillOrder == 2) withBitReversal else this
 }
 
 object Decompressor {
@@ -119,9 +122,6 @@ object Decompressor {
       }
     }
 
-    def withFillOrder(decompressor: Decompressor): Decompressor =
-      if (hasOddBitsPerSample && tiffTags.fillOrder == 2) decompressor.withBitReversal else decompressor
-
     def withOddBitsUnpacking(decompressor: Decompressor)(notOddBitsTransform: Decompressor => Decompressor): Decompressor =
       if (hasOddBitsPerSample)
         UnsignedOddBitsDecompressor(
@@ -136,20 +136,32 @@ object Decompressor {
 
     tiffTags.compression match {
       case Uncompressed =>
-        withOddBitsUnpacking(withFillOrder(NoCompressor))(checkEndian)
+        withOddBitsUnpacking(NoCompressor.withFillOrder(tiffTags))(checkEndian)
       case LZWCoded =>
-        withOddBitsUnpacking(withFillOrder(LZWDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)))(checkPredictor)
+        withOddBitsUnpacking(
+          LZWDecompressor
+            .createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)
+            .withFillOrder(tiffTags)
+        )(checkPredictor)
       case ZLibCoded | PkZipCoded =>
-        withOddBitsUnpacking(withFillOrder(DeflateCompression.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)))(checkPredictor)
+        withOddBitsUnpacking(
+          DeflateCompression
+            .createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)
+            .withFillOrder(tiffTags)
+        )(checkPredictor)
       case PackBitsCoded =>
-        withOddBitsUnpacking(withFillOrder(PackBitsDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)))(checkEndian)
+        withOddBitsUnpacking(
+          PackBitsDecompressor
+            .createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)
+            .withFillOrder(tiffTags)
+        )(checkEndian)
       case JpegCoded if hasOddBitsPerSample =>
         val msg = s"compression type JPEG is not supported for $bits-bit samples by this reader."
         throw new GeoTiffReaderLimitationException(msg)
       case JpegCoded =>
         checkEndian(JpegDecompressor(tiffTags)) // never bit-reversed, as in libtiff (TIFF_NOBITREV)
       case ZStdCoded =>
-        withOddBitsUnpacking(withFillOrder(ZStdCompression.createDecompressor))(checkPredictor)
+        withOddBitsUnpacking(ZStdCompression.createDecompressor.withFillOrder(tiffTags))(checkPredictor)
 
       // Unsupported compression types
       case HuffmanCoded =>
