@@ -119,10 +119,13 @@ object Decompressor {
       }
     }
 
+    def withFillOrder(decompressor: Decompressor): Decompressor =
+      if (hasOddBitsPerSample && tiffTags.fillOrder == 2) decompressor.withBitReversal else decompressor
+
     def withOddBitsUnpacking(decompressor: Decompressor)(notOddBitsTransform: Decompressor => Decompressor): Decompressor =
       if (hasOddBitsPerSample)
         UnsignedOddBitsDecompressor(
-          if (tiffTags.fillOrder == 2) decompressor.withBitReversal else decompressor,
+          decompressor,
           segmentSizes,
           bits,
           tiffTags.bandType.bytesPerSample,
@@ -133,20 +136,20 @@ object Decompressor {
 
     tiffTags.compression match {
       case Uncompressed =>
-        withOddBitsUnpacking(NoCompressor)(checkEndian)
+        withOddBitsUnpacking(withFillOrder(NoCompressor))(checkEndian)
       case LZWCoded =>
-        withOddBitsUnpacking(LZWDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample))(checkPredictor)
+        withOddBitsUnpacking(withFillOrder(LZWDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)))(checkPredictor)
       case ZLibCoded | PkZipCoded =>
-        withOddBitsUnpacking(DeflateCompression.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample))(checkPredictor)
+        withOddBitsUnpacking(withFillOrder(DeflateCompression.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)))(checkPredictor)
       case PackBitsCoded =>
-        withOddBitsUnpacking(PackBitsDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample))(checkEndian)
+        withOddBitsUnpacking(withFillOrder(PackBitsDecompressor.createDecompressor(segmentSizes, validateSegmentLength = hasOddBitsPerSample)))(checkEndian)
       case JpegCoded if hasOddBitsPerSample =>
         val msg = s"compression type JPEG is not supported for $bits-bit samples by this reader."
         throw new GeoTiffReaderLimitationException(msg)
       case JpegCoded =>
-        checkEndian(JpegDecompressor(tiffTags))
+        checkEndian(JpegDecompressor(tiffTags)) // never bit-reversed, as in libtiff (TIFF_NOBITREV)
       case ZStdCoded =>
-        withOddBitsUnpacking(ZStdCompression.createDecompressor)(checkPredictor)
+        withOddBitsUnpacking(withFillOrder(ZStdCompression.createDecompressor))(checkPredictor)
 
       // Unsupported compression types
       case HuffmanCoded =>
