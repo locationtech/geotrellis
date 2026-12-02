@@ -508,6 +508,11 @@ case class TiffTags(
       case _ =>
     }
 
+    // original width of odd-width samples, which are read widened to 8, 16 or 32 bits;
+    // GDAL reports it as the IMAGE_STRUCTURE/NBITS band metadata
+    if (hasOddBitsPerSample)
+      bandTags = bandTags.map(_ + (Tags.NBITS -> bitsPerSample.toString))
+
     Tags(headTags, bandTags)
   }
 

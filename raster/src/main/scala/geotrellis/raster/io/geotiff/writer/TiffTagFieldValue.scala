@@ -201,7 +201,10 @@ object TiffTagFieldValue {
       case None =>
     }
 
-    val metadata = toBytes(new scala.xml.PrettyPrinter(Int.MaxValue, 2).format(Tags(modifiedHeaderTags, geoTiff.tags.bandTags).toXml()))
+    // Samples are always written 8, 16 or 32 bits wide, so the source NBITS no longer applies
+    val modifiedBandTags = bandTags.map(_ - Tags.NBITS)
+
+    val metadata = toBytes(new scala.xml.PrettyPrinter(Int.MaxValue, 2).format(Tags(modifiedHeaderTags, modifiedBandTags).toXml()))
     fieldValues += TiffTagFieldValue(MetadataTag, AsciisFieldType, metadata.length, metadata)
 
     // Tags that are different if it is striped or tiled storage, and a function
