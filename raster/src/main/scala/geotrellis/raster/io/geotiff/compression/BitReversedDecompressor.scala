@@ -27,6 +27,7 @@ case class BitReversedDecompressor(underlying: Decompressor) extends Decompresso
   def code: Int = underlying.code
   override def predictorCode: Int = underlying.predictorCode
   override def byteOrder: ByteOrder = underlying.byteOrder
+  override def reversesBits: Boolean = true
 
   def decompress(bytes: Array[Byte], segmentIndex: Int): Array[Byte] =
     underlying.decompress(BitReversedDecompressor.reverseBits(bytes), segmentIndex)

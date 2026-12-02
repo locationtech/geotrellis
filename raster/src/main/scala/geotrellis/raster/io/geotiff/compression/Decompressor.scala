@@ -37,6 +37,7 @@ trait Decompressor extends Serializable {
     new Decompressor {
       def code: Int = Decompressor.this.code
       override def predictorCode: Int = Decompressor.this.predictorCode
+      override def reversesBits: Boolean = Decompressor.this.reversesBits
 
       override
       def byteOrder: ByteOrder = ByteOrder.LITTLE_ENDIAN // Since we have to flip, image data is in Little Endian
@@ -68,15 +69,19 @@ trait Decompressor extends Serializable {
       def code: Int = Decompressor.this.code
       override def predictorCode: Int = predictor.code
       override def byteOrder: ByteOrder = Decompressor.this.byteOrder
+      override def reversesBits: Boolean = Decompressor.this.reversesBits
 
       def decompress(bytes: Array[Byte], segmentIndex: Int): Array[Byte] =
         predictor.decode(Decompressor.this.decompress(bytes, segmentIndex), segmentIndex)
     }
 
+  /** True when the raw segments are stored with FillOrder = 2 */
+  def reversesBits: Boolean = false
+
   def withBitReversal: Decompressor = BitReversedDecompressor(this)
 
   def withFillOrder(tiffTags: TiffTags): Decompressor =
-    if (tiffTags.hasOddBitsPerSample && tiffTags.fillOrder == 2) withBitReversal else this
+    if (tiffTags.fillOrder == 2) withBitReversal else this
 }
 
 object Decompressor {
