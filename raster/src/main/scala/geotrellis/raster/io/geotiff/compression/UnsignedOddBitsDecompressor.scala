@@ -20,29 +20,34 @@ import geotrellis.raster.io.geotiff.reader.MalformedGeoTiffException
 import java.nio.ByteOrder
 
 /** Widens unsigned samples of odd widths (stored as an MSB-first bit stream, as TIFF stores every width)
-  * into big-endian samples of their native storage size.
+  * into big-endian samples of their native storage size. Every row of `rowSamples` samples
+  * is padded to a whole byte, as TIFF requires; the padding bits are dropped.
   */
 case class UnsignedOddBitsDecompressor(
   underlying: Decompressor,
   segmentSizes: Array[Int],
+  rowSamples: Int,
   bitsPerSample: Int,
   bytesPerSample: Int,
   sourceByteOrder: ByteOrder
 ) extends Decompressor {
   def code: Int = underlying.code
 
+  private val rowBytes = ((rowSamples.toLong * bitsPerSample + 7) / 8).toInt
+
   def decompress(bytes: Array[Byte], segmentIndex: Int): Array[Byte] = {
     val packed = underlying.decompress(bytes, segmentIndex)
-    if (packed.length != segmentSizes(segmentIndex))
+    if (packed.length != segmentSizes(segmentIndex) || packed.length % rowBytes != 0)
       throw new MalformedGeoTiffException(s"Invalid packed TIFF segment $segmentIndex length")
 
-    val sampleCount = (packed.length.toLong * 8 / bitsPerSample).toInt
-    val result = new Array[Byte](Math.multiplyExact(sampleCount, bytesPerSample))
+    val rowCount = packed.length / rowBytes
+    val result = new Array[Byte](Math.multiplyExact(Math.multiplyExact(rowCount, rowSamples), bytesPerSample))
     val mask = (1L << bitsPerSample) - 1
     var accumulator = 0L
     var bits = 0
     var input = 0
     var output = 0
+    var sample = 0
     while (output < result.length) {
       while (bits < bitsPerSample) {
         accumulator = (accumulator << 8) | (packed(input) & 0xffL)
@@ -63,6 +68,10 @@ case class UnsignedOddBitsDecompressor(
         byte -= 1
       }
       output += bytesPerSample
+      sample += 1
+      // every row starts on a byte boundary: drop the remaining padding bits of the row.
+      // tile rows never have padding (TileWidth is a multiple of 16); only strip rows do.
+      if (sample == rowSamples) { sample = 0; bits = 0 }
     }
     result
   }

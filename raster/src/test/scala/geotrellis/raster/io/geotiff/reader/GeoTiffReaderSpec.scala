@@ -32,6 +32,8 @@ import geotrellis.vector.{Extent, Point}
 import monocle.syntax.all.*
 import spire.syntax.cfor.*
 
+import java.nio.file.Paths
+
 import org.scalatest.{BeforeAndAfterAll, Inspectors}
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
@@ -121,6 +123,49 @@ class GeoTiffReaderSpec extends AnyFunSpec with Matchers with BeforeAndAfterAll 
       val uncomp = SinglebandGeoTiff(geoTiffPath("all-ones-no-comp.tif"))
 
       assertEqual(decomp.tile, uncomp.tile)
+    }
+  }
+
+  describe("reading FillOrder = 2 (least significant bit first) files") {
+    // FillOrder = 2 copies of existing test files, made with `tiffcp -f lsb2msb -c <compression>`
+    // (`tiffcrop -X 100 -Y 60` for the 1-bit window), libtiff 4.7.2.
+    val fillOrderCases = Seq(
+      ("fill-order-bit-deflate-lsb.tif", "bilevel-strip-1.tif"),
+      ("fill-order-byte-deflate-lsb.tif", "3bands/byte/3bands-tiled-pixel.tif"),
+      ("fill-order-int16-lzw-predictor-lsb.tif", "3bands/int16/3bands-tiled-pixel.tif")
+    )
+
+    def resource(name: String): String =
+      Paths.get(getClass.getResource(s"/$name").toURI).toString
+
+    def assertSameAsOriginal(actual: MultibandTile, original: String): Unit = {
+      val expected = GeoTiffReader.readMultiband(geoTiffPath(original)).tile.crop(GridBounds(0, 0, actual.cols - 1, actual.rows - 1))
+
+      actual.bandCount shouldBe expected.bandCount
+      actual.cellType shouldBe expected.cellType
+
+      for (band <- 0 until actual.bandCount; row <- 0 until actual.rows; col <- 0 until actual.cols)
+        withClue(s"$original, band $band, pixel ($col, $row): ") {
+          actual.band(band).get(col, row) shouldBe expected.band(band).get(col, row)
+        }
+    }
+
+    it("reads 1, 8 and 16-bit samples, with and without a predictor") {
+      for ((name, original) <- fillOrderCases; streaming <- Seq(false, true)) {
+        val file = resource(name)
+
+        TiffTags.read(file).fillOrder shouldBe 2
+        assertSameAsOriginal(GeoTiffReader.readMultiband(file, streaming).tile, original)
+      }
+    }
+
+    it("writes them with the default fill order") {
+      for ((name, original) <- fillOrderCases) {
+        val written = GeoTiffReader.readMultiband(resource(name)).toByteArray
+
+        TiffTags.read(written).fillOrder shouldBe 1
+        assertSameAsOriginal(GeoTiffReader.readMultiband(written).tile, original)
+      }
     }
   }
 

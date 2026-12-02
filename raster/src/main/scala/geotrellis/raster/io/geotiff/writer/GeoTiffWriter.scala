@@ -70,18 +70,27 @@ object GeoTiffWriter {
     decompressor: Decompressor
   ) extends GeoTiffImageData
 
-  /** `source`, with its packed image data, and its overviews', re-encoded as byte-aligned samples. */
-  private final case class UnpackedGeoTiffData(source: GeoTiffData) extends GeoTiffData {
+  private def requiresRecompression(decompressor: Decompressor): Boolean =
+    decompressor.isInstanceOf[UnsignedOddBitsDecompressor] || decompressor.reversesBits
+
+  /**
+   * Recompresses the source GeoTiffData where necessary to normalize
+   * sample widths and bit ordering.
+   *
+   * Non-standard sample widths are expanded to supported byte-aligned
+   * representations (e.g., 12-bit samples are expanded to 16 bits),
+   * and reversed bit ordering is corrected.
+   */
+  private final case class RecompressedGeoTiffData(source: GeoTiffData) extends GeoTiffData {
     val cellType = source.cellType
     def extent = source.extent
     def crs = source.crs
     def tags = source.tags
     def options = source.options
-    val overviews: List[GeoTiffData] = source.overviews.map(UnpackedGeoTiffData(_))
-    val imageData: GeoTiffImageData = source.imageData.decompressor match {
-      case _: UnsignedOddBitsDecompressor => recompress(source.imageData, options.compression)
-      case _ => source.imageData
-    }
+    val overviews: List[GeoTiffData] = source.overviews.map(RecompressedGeoTiffData(_))
+    val imageData: GeoTiffImageData =
+      if (requiresRecompression(source.imageData.decompressor)) recompress(source.imageData, options.compression)
+      else source.imageData
   }
 
   private def recompress(data: GeoTiffImageData, compression: Compression): GeoTiffImageData = {
@@ -106,7 +115,7 @@ object GeoTiffWriter {
 }
 
 class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
-  private val geoTiff: GeoTiffData = GeoTiffWriter.UnpackedGeoTiffData(source)
+  private val geoTiff: GeoTiffData = GeoTiffWriter.RecompressedGeoTiffData(source)
   implicit val toBytes: ToBytes =
     if(geoTiff.imageData.decompressor.byteOrder == ByteOrder.BIG_ENDIAN) {
       BigEndianToBytes
@@ -390,10 +399,10 @@ class GeoTiffWriter(source: GeoTiffData, dos: DataOutputStream) {
 
   def write(optimizedOrder: Boolean = false): Unit = {
     val sourceIFDs = GeoTiffWriter.ifds(source)
-    if (sourceIFDs.exists(_.imageData.decompressor.isInstanceOf[UnsignedOddBitsDecompressor])) {
+    if (sourceIFDs.exists(ifd => GeoTiffWriter.requiresRecompression(ifd.imageData.decompressor))) {
       val outputOrder = geoTiff.imageData.decompressor.byteOrder
       if (IFDs.exists(_.imageData.decompressor.byteOrder != outputOrder))
-        throw new IllegalArgumentException("Cannot write packed TIFF with mixed output byte orders")
+        throw new IllegalArgumentException("Cannot write re-encoded TIFF with mixed output byte orders")
     }
 
     // Write the header that determines the endian

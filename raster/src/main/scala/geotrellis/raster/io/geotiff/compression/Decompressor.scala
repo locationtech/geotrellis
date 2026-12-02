@@ -37,6 +37,7 @@ trait Decompressor extends Serializable {
     new Decompressor {
       def code: Int = Decompressor.this.code
       override def predictorCode: Int = Decompressor.this.predictorCode
+      override def reversesBits: Boolean = Decompressor.this.reversesBits
 
       override
       def byteOrder: ByteOrder = ByteOrder.LITTLE_ENDIAN // Since we have to flip, image data is in Little Endian
@@ -68,15 +69,19 @@ trait Decompressor extends Serializable {
       def code: Int = Decompressor.this.code
       override def predictorCode: Int = predictor.code
       override def byteOrder: ByteOrder = Decompressor.this.byteOrder
+      override def reversesBits: Boolean = Decompressor.this.reversesBits
 
       def decompress(bytes: Array[Byte], segmentIndex: Int): Array[Byte] =
         predictor.decode(Decompressor.this.decompress(bytes, segmentIndex), segmentIndex)
     }
 
+  /** True when the raw segments are stored with FillOrder = 2 */
+  def reversesBits: Boolean = false
+
   def withBitReversal: Decompressor = BitReversedDecompressor(this)
 
   def withFillOrder(tiffTags: TiffTags): Decompressor =
-    if (tiffTags.hasOddBitsPerSample && tiffTags.fillOrder == 2) withBitReversal else this
+    if (tiffTags.fillOrder == 2) withBitReversal else this
 }
 
 object Decompressor {
@@ -112,7 +117,13 @@ object Decompressor {
     val segmentCount = tiffTags.segmentCount
     val segmentSizes = Array.ofDim[Int](segmentCount)
     val bandCount = tiffTags.bandCount
-    if(!tiffTags.hasPixelInterleave || bandCount == 1) {
+    if (hasOddBitsPerSample) {
+      // Odd-width rows are padded to a whole byte, which imageSegmentByteSize does not account for.
+      val rowBytes = tiffTags.segmentRowBytes
+      cfor(0)(_ < segmentCount, _ + 1) { i =>
+        segmentSizes(i) = tiffTags.rowsInSegment(i) * rowBytes
+      }
+    } else if(!tiffTags.hasPixelInterleave || bandCount == 1) {
       cfor(0)(_ < segmentCount, _ + 1) { i =>
         segmentSizes(i) = tiffTags.imageSegmentByteSize(i).toInt
       }
@@ -127,6 +138,7 @@ object Decompressor {
         UnsignedOddBitsDecompressor(
           decompressor,
           segmentSizes,
+          tiffTags.segmentRowSamples,
           bits,
           tiffTags.bandType.bytesPerSample,
           byteOrder

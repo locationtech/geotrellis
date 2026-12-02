@@ -47,6 +47,16 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
   private def fixture(name: String): String =
     Paths.get(getClass.getResource(s"/$name").toURI).toString
 
+  private def nbits(tags: Tags): List[Option[String]] =
+    tags.bandTags.map(_.get(Tags.NBITS))
+
+  // Written samples are 8, 16 or 32 bits wide: no NBITS in the band tags, nor in the GDAL_METADATA XML.
+  private def assertNoNbits(written: Array[Byte], bands: Int): Unit = {
+    val tags = TiffTags.read(written)
+    nbits(tags.tags) shouldBe List.fill(bands)(None)
+    tags.geoTiffTags.metadata.exists(_.contains(Tags.NBITS)) shouldBe false
+  }
+
   private def assertTile(actual: Tile, expected: Tile): Unit = {
     actual.cols shouldBe expected.cols
     actual.rows shouldBe expected.rows
@@ -97,6 +107,7 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
         val file = path(bits, compression, interleave)
         val source = GeoTiffReader.readMultiband(file, streaming)
         check(source, bits, bands)
+        nbits(source.tags) shouldBe List.fill(bands)(Some(bits.toString))
         val firstBand = GeoTiffReader.readSingleband(file, streaming).tile
         for (row <- 0 until 18; col <- 0 until 19)
           withClue(s"$bits bits, first band, pixel ($col, $row): ") {
@@ -104,6 +115,7 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
           }
         val written = source.toByteArray
         TiffTags.read(written).bitsPerSample shouldBe (if (bits < 8) 8 else if (bits < 16) 16 else 32)
+        assertNoNbits(written, bands)
         check(GeoTiffReader.readMultiband(written), bits, bands)
       }
     }
@@ -150,7 +162,7 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
         }
         val bytesPerSample = if (bits < 8) 1 else if (bits < 16) 2 else 4
         val unpacker = UnsignedOddBitsDecompressor(
-          NoCompressor, Array(packed.length), bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
+          NoCompressor, Array(packed.length), values.length, bits, bytesPerSample, ByteOrder.LITTLE_ENDIAN
         )
         val unpacked = unpacker.decompress(packed, 0)
         for (i <- values.indices) {
@@ -162,10 +174,36 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
       }
     }
 
-    it("rejects striped packed samples rather than ignoring row padding") {
+    it("reads striped samples with byte-padded rows") {
+      // A single 3-bit strip: 19 * 3 = 57 bits per row, padded to 8 bytes.
       val file = Paths.get(getClass.getResource("/odd-bits-u3-striped.tif").toURI).toString
-      val error = intercept[GeoTiffReaderLimitationException] { GeoTiffReader.readSingleband(file) }
-      error.getMessage should include ("3-bit")
+      for (streaming <- Seq(false, true)) {
+        val tiff = GeoTiffReader.readSingleband(file, streaming)
+        for (written <- Seq(tiff, GeoTiffReader.readSingleband(tiff.toByteArray)); row <- 0 until 18; col <- 0 until 19)
+          withClue(s"pixel ($col, $row): ") { written.tile.get(col, row) shouldBe ((row * 19 + col) & 7) }
+      }
+    }
+
+    it("reads striped samples with a shorter last strip of every band") {
+      // RowsPerStrip = 5 over 18 rows. Pixel interleave pads 19 * 3 * 5 = 285 bits per row to 36 bytes;
+      // band interleave pads 19 * 11 = 209 bits per row to 27 bytes, and repeats the strips per band.
+      for ((bits, interleave) <- Seq((5, "pixel"), (11, "band")); streaming <- Seq(false, true)) {
+        val file = Paths.get(getClass.getResource(s"/odd-bits-u$bits-deflate-$interleave-striped.tif").toURI).toString
+        TiffTags.read(file).hasStripStorage() shouldBe true
+        val source = GeoTiffReader.readMultiband(file, streaming)
+        check(source, bits, 3)
+        nbits(source.tags) shouldBe List.fill(3)(Some(bits.toString))
+        val written = source.toByteArray
+        assertNoNbits(written, 3)
+        check(GeoTiffReader.readMultiband(written), bits, 3)
+      }
+    }
+
+    it("drops the padding bits at the end of every row") {
+      // Two rows of three 3-bit samples (9 bits, padded to 2 bytes): 7 1 5 | 2 6 3.
+      val packed = Array[Byte](0xe6.toByte, 0x80.toByte, 0x59.toByte, 0x80.toByte)
+      val unpacker = UnsignedOddBitsDecompressor(NoCompressor, Array(packed.length), 3, 3, 1, ByteOrder.BIG_ENDIAN)
+      unpacker.decompress(packed, 0) shouldBe Array[Byte](7, 1, 5, 2, 6, 3)
     }
 
     it("treats integer samples at non-native widths as odd bits per sample") {
@@ -236,8 +274,10 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
       it("reads tiled samples, NoData, and overviews in both singleband modes") {
         TiffTags.read(packedPath).bitsPerSample shouldBe 15
         val expected = GeoTiffReader.readSingleband(expectedPath)
+        nbits(expected.tags) shouldBe List(None) // 16-bit samples aren't odd
         for (streaming <- Seq(false, true)) {
           val actual = GeoTiffReader.readSingleband(packedPath, streaming)
+          nbits(actual.tags) shouldBe List(Some("15"))
           actual.cellType shouldBe UShortConstantNoDataCellType
           actual.tile.get(0, 0) shouldBe NODATA
           actual.tile.get(1, 0) shouldBe 32767
@@ -271,6 +311,7 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
 
       it("reads a streamed raster-source window crossing tile boundaries") {
         val bounds = GridBounds(14L, 14L, 18L, 17L)
+        GeoTiffRasterSource(packedPath).metadata.attributesForBand(0).get(Tags.NBITS) shouldBe Some("15")
         val actual = GeoTiffRasterSource(packedPath).read(bounds).get.tile.band(0)
         val expected = GeoTiffRasterSource(expectedPath).read(bounds).get.tile.band(0)
         assertTile(actual, expected)
@@ -285,6 +326,7 @@ class OddBitsGeoTiffReaderSpec extends AnyFunSpec with Matchers {
         for (source <- sources; optimized <- Seq(false, true)) {
           val bytes = GeoTiffWriter.write(source, optimized)
           TiffTags.read(bytes).bitsPerSample shouldBe 16
+          assertNoNbits(bytes, 1)
           val written = GeoTiffReader.readSingleband(bytes)
           assertTile(written.tile, expected.tile)
           written.overviews.length shouldBe 4

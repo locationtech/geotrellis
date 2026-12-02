@@ -169,15 +169,20 @@ case class TiffTags(
   def fillOrder: Int =
     (this.focus(_.nonBasicTags.fillOrder).get)
 
-  /** Not supported is a strip storage, non byte-aligned rows, an invalid fill order, or predictor. */
+  /** Not supported is an invalid fill order or predictor. */
   def hasNotSupportedOddBitsLayout: Boolean =
-    hasStripStorage() ||
-      (rowSize.toLong * bitsPerSample) % 8 != 0 ||
-      (fillOrder != 1 && fillOrder != 2) ||
+    (fillOrder != 1 && fillOrder != 2) ||
       (this.focus(_.nonBasicTags.predictor).get).exists(_ != Predictor.PREDICTOR_NONE)
 
+  def segmentRowSamples: Int =
+    if (hasPixelInterleave) rowSize * bandCount else rowSize
+
+  /** Bytes in one row of a segment; padding every row to a whole byte. */
+  def segmentRowBytes: Int =
+    ((segmentRowSamples.toLong * bitsPerSample + 7) / 8).toInt
+
   def imageSegmentByteSize(index: Int): Long =
-    {(imageSegmentBitsSize(index) + 7) / 8 }
+    (imageSegmentBitsSize(index) + 7) / 8
 
   def imageSegmentBitsSize(index: Int): Long =
     if (hasStripStorage()) {
@@ -502,6 +507,11 @@ case class TiffTags(
         headTags = headTags + ((Tags.AREA_OR_POINT, "AREA"))
       case _ =>
     }
+
+    // original width of odd-width samples, which are read widened to 8, 16 or 32 bits;
+    // GDAL reports it as the IMAGE_STRUCTURE/NBITS band metadata
+    if (hasOddBitsPerSample)
+      bandTags = bandTags.map(_ + (Tags.NBITS -> bitsPerSample.toString))
 
     Tags(headTags, bandTags)
   }
