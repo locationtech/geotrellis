@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Read odd-width samples stored with `FillOrder = 2` (least significant bit first)
   - Fix `TiffTags.rowsInStrip` for band-interleaved striped GeoTIFFs: the last strip of every band can be shorter, not only the last strip of the file
   - Re-encode odd-width samples on write with the GeoTiff's `options.compression` instead of always Deflate
+- GeoTiff Reader: reverse bit decompression support for the byte aligned TIFFs [#3658](https://github.com/locationtech/geotrellis/pull/3658)
+  - Read striped GeoTIFFs with odd-width samples; every row is padded to a whole byte, as in libtiff and GDAL
+  - Read GeoTIFFs of any bit width stored with `FillOrder = 2` (least significant bit first); they are re-encoded with the default fill order on write
+  - Report the original width of odd-width samples as the `NBITS` band tag, as GDAL does (`IMAGE_STRUCTURE/NBITS`)
 - Scala3 syntax usage [#3631](https://github.com/locationtech/geotrellis/pull/3631)
 - Kind Projector underscore syntax adoption [#3632](https://github.com/locationtech/geotrellis/pull/3632)
 - Scala 3 support [#3633](https://github.com/locationtech/geotrellis/pull/3633)

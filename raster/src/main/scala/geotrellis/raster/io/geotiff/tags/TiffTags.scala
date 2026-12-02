@@ -169,7 +169,7 @@ case class TiffTags(
   def fillOrder: Int =
     (this.focus(_.nonBasicTags.fillOrder).get)
 
-  /** Not supported is an invalid fill order. */
+  /** Not supported is an invalid fill order or predictor. */
   def hasNotSupportedOddBitsLayout: Boolean =
     (fillOrder != 1 && fillOrder != 2) ||
       (this.focus(_.nonBasicTags.predictor).get).exists(_ != Predictor.PREDICTOR_NONE)
