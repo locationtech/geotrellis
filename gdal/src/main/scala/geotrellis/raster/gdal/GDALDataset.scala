@@ -392,10 +392,19 @@ case class GDALDataset(token: Long) extends AnyVal {
       case _           => ct
     }
 
-    /** Allocation should rely on the underlying GDAL data type. */
+    /**
+      * GDAL fills the buffer in the requested type, converting only when it differs from the native one.
+      * The buffer is read back as [[rct]]. GeoTrellis works with UInt32 as with Float32.
+      */
+    val bufferType: Int = rct match {
+      case _: FloatCells  => GDALWarp.GDT_Float32
+      case _: DoubleCells => GDALWarp.GDT_Float64
+      case _              => dt
+    }
+
     val bytes = Array.ofDim[Byte](dstWindow(0) * dstWindow(1) * rct.bytes)
 
-    val returnValue = GDALWarp.get_data(token, datasetType.value, numberOfAttempts, srcWindow, dstWindow, band, dt, bytes)
+    val returnValue = GDALWarp.get_data(token, datasetType.value, numberOfAttempts, srcWindow, dstWindow, band, bufferType, bytes)
 
     errorHandler(returnValue, { positiveValue =>
       new GDALIOException(
