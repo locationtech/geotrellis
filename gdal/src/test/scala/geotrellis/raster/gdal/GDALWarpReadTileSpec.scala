@@ -51,6 +51,27 @@ class GDALWarpReadTileSpec extends AnyFunSpec with RasterMatchers {
       assertEqual(gdalTile, gtTile)
     }
 
+    // https://github.com/locationtech/geotrellis/issues/3377
+    // 4x2 rasters: [0, 1, 1000, 131071] (17 bits) or [0, 1000, 16777217, 4294967294] (32 bits).
+    Seq(
+      "uint32-nbits17"         -> Seq(0.0, 1.0, 1000.0, 131071.0),
+      "uint32-nbits17-nodata0" -> Seq(0.0, 1.0, 1000.0, 131071.0),
+      "uint32-nbits32"         -> Seq(0.0, 1000.0, 16777216.0, 4294967296.0),
+      "uint32-nbits32-nodata0" -> Seq(0.0, 1000.0, 16777216.0, 4294967296.0)
+    ).foreach { case (name, row) =>
+      it(s"should read UInt32 raster $name correct") {
+        val filePath = Resource.path(s"vlm/$name.tif")
+        val gdalTile = GDALDataset(filePath).readMultibandTile()
+        val gtTile = GeoTiffReader.readMultiband(filePath).tile.toArrayTile()
+        val band = gdalTile.band(0)
+
+        band.cellType shouldBe a[FloatCells]
+        (for (r <- 0 until band.rows; c <- 0 until band.cols) yield band.getDouble(c, r)) shouldBe (row ++ row.reverse)
+        gdalTile.cellType shouldBe gtTile.cellType
+        assertEqual(gdalTile, gtTile)
+      }
+    }
+
     it("should match one read with GeoTools") {
       println("Reading with GDAL...")
       val dataset = GDALDataset(path)
