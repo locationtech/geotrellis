@@ -24,7 +24,7 @@ object Version {
   val hbase       = "2.6.6"
   val hadoop      = "3.5.0"
   val gdal        = "3.13.0"
-  val gdalWarp    = "3.13.1"
+  val gdalWarp    = "3.13.2"
 
   /**
     * MiMa baseline for Scala 2. Bump this at every release.

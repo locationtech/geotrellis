@@ -85,7 +85,8 @@ object GDALUtils {
           case Some(nd) if nd.toInt == Int.MinValue => IntConstantNoDataCellType
           case _ => IntCellType
         }
-      case TypeFloat32 =>
+      // GeoTrellis has no half-precision cells; Float16 is read widened to Float32, as the GeoTiff reader does
+      case TypeFloat32 | TypeFloat16 =>
         noDataValue match {
           case Some(nd) if isData(nd) && Float.MinValue.toDouble <= nd && Float.MaxValue.toDouble >= nd => FloatUserDefinedNoDataCellType(nd.toFloat)
           case Some(_) => FloatConstantNoDataCellType
@@ -99,7 +100,9 @@ object GDALUtils {
         }
       case UnknownType =>
         throw new UnsupportedOperationException(s"Datatype ${datatype} is not supported.")
-      case TypeCInt16 | TypeCInt32 | TypeCFloat32 | TypeCFloat64 =>
+      case TypeUInt64 | TypeInt64 =>
+        throw new UnsupportedOperationException("64-bit integer datatypes are not supported.")
+      case TypeCInt16 | TypeCInt32 | TypeCFloat16 | TypeCFloat32 | TypeCFloat64 =>
         throw new UnsupportedOperationException("Complex datatypes are not supported.")
     }
   }

@@ -58,9 +58,9 @@ class GDALWarpReadTileSpec extends AnyFunSpec with RasterMatchers {
       "uint32-nbits17-nodata0" -> Seq(0.0, 1.0, 1000.0, 131071.0),
       "uint32-nbits32"         -> Seq(0.0, 1000.0, 16777216.0, 4294967296.0),
       "uint32-nbits32-nodata0" -> Seq(0.0, 1000.0, 16777216.0, 4294967296.0)
-    ).foreach { case (name, row) =>
-      it(s"should read UInt32 raster $name correct") {
-        val filePath = Resource.path(s"vlm/$name.tif")
+    ).foreach { case (filename, row) =>
+      it(s"should read UInt32 raster $filename correct") {
+        val filePath = Resource.path(s"vlm/$filename.tif")
         val gdalTile = GDALDataset(filePath).readMultibandTile()
         val gtTile = GeoTiffReader.readMultiband(filePath).tile.toArrayTile()
         val band = gdalTile.band(0)
@@ -68,6 +68,25 @@ class GDALWarpReadTileSpec extends AnyFunSpec with RasterMatchers {
         band.cellType shouldBe a[FloatCells]
         (for (r <- 0 until band.rows; c <- 0 until band.cols) yield band.getDouble(c, r)) shouldBe (row ++ row.reverse)
         gdalTile.cellType shouldBe gtTile.cellType
+        assertEqual(gdalTile, gtTile)
+      }
+    }
+
+    Seq(
+      "float16-deflate-predictor3-pixel-tiled",
+      "float16-lzw-predictor2-band-striped-be"
+    ).foreach { filename =>
+      it(s"should read Float16 raster $filename widened to Float32") {
+        val filePath = Resource.path(s"vlm/$filename.tif")
+        val dataset = GDALDataset(filePath)
+        val gdalTile = dataset.readMultibandTile()
+        val gtTile = GeoTiffReader.readMultiband(filePath).tile
+        val original = GeoTiffReader.readMultiband(Resource.path("vlm/float16-original-float32.tif")).tile
+
+        GDALDataType.intToGDALDataType(dataset.dataType(GDALDataset.SOURCE)) shouldBe TypeFloat16
+        gdalTile.cellType shouldBe FloatUserDefinedNoDataCellType(-1000f)
+        gdalTile.cellType shouldBe gtTile.cellType
+        assertEqual(gdalTile, original)
         assertEqual(gdalTile, gtTile)
       }
     }
