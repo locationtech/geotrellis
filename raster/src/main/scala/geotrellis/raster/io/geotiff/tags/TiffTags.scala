@@ -165,6 +165,10 @@ case class TiffTags(
       bitsPerSample != 1 &&
       bitsPerSample != 8 && bitsPerSample != 16 && bitsPerSample != 32 && bitsPerSample != 64
 
+  /** True for IEEE half-precision (Float16) samples, which are read widened to Float32. */
+  def hasHalfFloatSamples: Boolean =
+    sampleFormat == SampleFormat.FloatingPoint && bitsPerSample == 16
+
   /** 1: most significant bit first (the default); 2: least significant bit first. */
   def fillOrder: Int =
     (this.focus(_.nonBasicTags.fillOrder).get)
@@ -508,9 +512,10 @@ case class TiffTags(
       case _ =>
     }
 
-    // original width of odd-width samples, which are read widened to 8, 16 or 32 bits;
+    // original width of odd-width samples, which are read widened to 8, 16 or 32 bits,
+    // and of Float16 samples, read widened to Float32;
     // GDAL reports it as the IMAGE_STRUCTURE/NBITS band metadata
-    if (hasOddBitsPerSample)
+    if (hasOddBitsPerSample || hasHalfFloatSamples)
       bandTags = bandTags.map(_ + (Tags.NBITS -> bitsPerSample.toString))
 
     Tags(headTags, bandTags)
