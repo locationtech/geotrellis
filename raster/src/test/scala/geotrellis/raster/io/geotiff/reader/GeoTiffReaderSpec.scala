@@ -20,7 +20,6 @@ import geotrellis.proj4.*
 import geotrellis.raster.*
 import geotrellis.raster.io.arg.*
 import geotrellis.raster.io.geotiff.*
-import geotrellis.raster.io.geotiff.compression.HalfFloatDecompressor
 import geotrellis.raster.io.geotiff.tags.*
 import geotrellis.raster.io.geotiff.tags.codes.ColorSpace
 import geotrellis.raster.render.RGB
@@ -143,12 +142,7 @@ class GeoTiffReaderSpec extends AnyFunSpec with Matchers with BeforeAndAfterAll 
       val expected = GeoTiffReader.readMultiband(geoTiffPath(original)).tile.crop(GridBounds(0, 0, actual.cols - 1, actual.rows - 1))
 
       actual.bandCount shouldBe expected.bandCount
-      actual.cellType shouldBe expected.cellType
-
-      for (band <- 0 until actual.bandCount; row <- 0 until actual.rows; col <- 0 until actual.cols)
-        withClue(s"$original, band $band, pixel ($col, $row): ") {
-          actual.band(band).get(col, row) shouldBe expected.band(band).get(col, row)
-        }
+      assertEqual(actual, expected)
     }
 
     it("reads 1, 8 and 16-bit samples, with and without a predictor") {
@@ -190,13 +184,12 @@ class GeoTiffReaderSpec extends AnyFunSpec with Matchers with BeforeAndAfterAll 
       val expected = GeoTiffReader.readMultiband(resource(original)).tile
 
       actual.cellType shouldBe FloatUserDefinedNoDataCellType(-1000)
-      actual.cellType shouldBe expected.cellType
-      for (band <- 0 until actual.bandCount)
-        actual.band(band).toBytes() shouldBe expected.band(band).toBytes()
+      assertEqualBytes(actual, expected)
     }
 
     it("reads them widened to Float32, with and without a predictor") {
-      cfor(0)(_ <= 0xffff, _ + 1) { half =>
+      // ignore; float16ToFloat is on JDK20+
+      /*cfor(0)(_ <= 0xffff, _ + 1) { half =>
         val expected = java.lang.Float.float16ToFloat(half.toShort)
         val actual = HalfFloatDecompressor.halfToFloat(half)
         // the JDK sets the quiet bit of signaling NaNs, GDAL keeps the payload as is
@@ -204,7 +197,7 @@ class GeoTiffReaderSpec extends AnyFunSpec with Matchers with BeforeAndAfterAll 
           if (expected.isNaN) actual.isNaN shouldBe true
           else java.lang.Float.floatToRawIntBits(actual) shouldBe java.lang.Float.floatToRawIntBits(expected)
         }
-      }
+      }*/
 
       for ((name, nbits) <- halfFloatCases; streaming <- Seq(false, true)) withClue(s"$name, streaming = $streaming: ") {
         val geoTiff = GeoTiffReader.readMultiband(resource(name), streaming)

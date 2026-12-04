@@ -139,6 +139,23 @@ trait RasterMatchers extends Matchers {
     }
   }
 
+  /** Compares the raw cell bytes ([[Tile.toBytes]]). */
+  def assertEqualBytes(ta: Tile, tb: Tile): Unit = {
+    (ta.cols, ta.rows) should be((tb.cols, tb.rows))
+    ta.cellType should be (tb.cellType)
+    ta.toBytes() should be (tb.toBytes())
+  }
+
+  /** Compares the raw cell bytes ([[Tile.toBytes]]) of every band. */
+  def assertEqualBytes(ta: MultibandTile, tb: MultibandTile): Unit = {
+    (ta.cols, ta.rows) should be((tb.cols, tb.rows))
+    ta.bandCount should be (tb.bandCount)
+
+    cfor(0)(_ < ta.bandCount, _ + 1) { b =>
+      withClue(s"BAND $b: ") { assertEqualBytes(ta.band(b), tb.band(b)) }
+    }
+  }
+
   /*
    * Takes a function and checks if each f(x, y) == tile.get(x, y)
    *  - Specialized for int so the function can check if an

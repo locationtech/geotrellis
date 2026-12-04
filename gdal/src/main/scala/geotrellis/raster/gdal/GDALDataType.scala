@@ -55,6 +55,8 @@ abstract sealed class GDALDataType(val code: Int) {
   def toString: String = code.toString
 }
 
+// https://github.com/geotrellis/gdal-warp-bindings/blob/v3.13.2/src/main/java/com/azavea/gdal/GDALWarp.java
+// https://github.com/OSGeo/gdal/blob/v3.13.0/gcore/gdal.h
 case object UnknownType extends GDALDataType(GDALWarp.GDT_Unknown)
 case object TypeByte extends GDALDataType(GDALWarp.GDT_UInt8)
 case object TypeInt8 extends GDALDataType(GDALWarp.GDT_Int8)
