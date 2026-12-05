@@ -29,7 +29,7 @@ object HorizontalPredictor {
     val colsPerRow = Predictor.colsPerRow(imageData)
     val rowsInSegment = Predictor.rowsInSegment(imageData)
 
-    val bandType = imageData.bandType
+    val bitsPerSample = imageData.bandType.bitsPerSample
 
     val predictor =
       if (imageData.segmentLayout.hasPixelInterleave)
@@ -37,7 +37,7 @@ object HorizontalPredictor {
       else
         new HorizontalPredictor(colsPerRow, rowsInSegment, 1)
 
-    predictor.forBandType(bandType)
+    predictor.forBitsPerSample(bitsPerSample)
   }
 
 
@@ -45,7 +45,8 @@ object HorizontalPredictor {
     val colsPerRow = tiffTags.rowSize
     val rowsInSegment: Int => Int = { i => tiffTags.rowsInSegment(i) }
 
-    val bandType = tiffTags.bandType
+    // the stored sample width: Float16 samples are predicted before they are widened to Float32
+    val bitsPerSample = tiffTags.bitsPerSample
 
     val predictor =
       if (tiffTags.hasPixelInterleave) {
@@ -54,27 +55,27 @@ object HorizontalPredictor {
         new HorizontalPredictor(colsPerRow, rowsInSegment, 1)
       }
 
-    predictor.forBandType(bandType)
+    predictor.forBitsPerSample(bitsPerSample)
   }
 
   private class HorizontalPredictor(cols: Int, rowsInSegment: Int => Int, bandCount: Int) {
-    def forBandType(bandType: BandType): Predictor = {
+    def forBitsPerSample(bitsPerSample: Int): Predictor = {
       val encodeFunc: (Array[Byte], Int) => Array[Byte] =
-        bandType.bitsPerSample match {
+        bitsPerSample match {
           case 8 => encode8
           case 16 => encode16
           case 32 => encode32
           case _ =>
-            throw new MalformedGeoTiffException(s"""Horizontal differencing "Predictor" not supported with ${bandType.bitsPerSample} bits per sample""")
+            throw new MalformedGeoTiffException(s"""Horizontal differencing "Predictor" not supported with $bitsPerSample bits per sample""")
         }
 
       val decodeFunc: (Array[Byte], Int) => Array[Byte] =
-        bandType.bitsPerSample match {
+        bitsPerSample match {
           case 8 => decode8
           case 16 => decode16
           case 32 => decode32
           case _ =>
-            throw new MalformedGeoTiffException(s"""Horizontal differencing "Predictor" not supported with ${bandType.bitsPerSample} bits per sample""")
+            throw new MalformedGeoTiffException(s"""Horizontal differencing "Predictor" not supported with $bitsPerSample bits per sample""")
         }
 
 

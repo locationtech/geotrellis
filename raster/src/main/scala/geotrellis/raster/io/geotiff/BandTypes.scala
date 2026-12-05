@@ -44,6 +44,7 @@ object BandType {
       case (16, SignedInt) => Int16BandType
       case (b, UnsignedInt) if b >= 17 && b <= 32 => UInt32BandType
       case (32, SignedInt) => Int32BandType
+      case (16, FloatingPoint) => Float32BandType // Float16, widened by HalfFloatDecompressor
       case (32, FloatingPoint) => Float32BandType
       case (64, FloatingPoint) => Float64BandType
       case _ =>

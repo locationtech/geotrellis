@@ -17,7 +17,7 @@
 package geotrellis.raster.io.geotiff.writer
 
 import geotrellis.raster.io.geotiff.*
-import geotrellis.raster.io.geotiff.compression.{Compression, Decompressor, UnsignedOddBitsDecompressor}
+import geotrellis.raster.io.geotiff.compression.{Compression, Decompressor, HalfFloatDecompressor, UnsignedOddBitsDecompressor}
 import spire.syntax.cfor.*
 
 import java.io.ByteArrayOutputStream
@@ -71,7 +71,9 @@ object GeoTiffWriter {
   ) extends GeoTiffImageData
 
   private def requiresRecompression(decompressor: Decompressor): Boolean =
-    decompressor.isInstanceOf[UnsignedOddBitsDecompressor] || decompressor.reversesBits
+    decompressor.isInstanceOf[UnsignedOddBitsDecompressor] ||
+      decompressor.isInstanceOf[HalfFloatDecompressor] ||
+      decompressor.reversesBits
 
   /**
    * Recompresses the source GeoTiffData where necessary to normalize
@@ -79,7 +81,7 @@ object GeoTiffWriter {
    *
    * Non-standard sample widths are expanded to supported byte-aligned
    * representations (e.g., 12-bit samples are expanded to 16 bits),
-   * and reversed bit ordering is corrected.
+   * Float16 samples are expanded to Float32, and reversed bit ordering is corrected.
    */
   private final case class RecompressedGeoTiffData(source: GeoTiffData) extends GeoTiffData {
     val cellType = source.cellType

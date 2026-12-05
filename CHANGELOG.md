@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Read striped GeoTIFFs with odd-width samples; every row is padded to a whole byte, as in libtiff and GDAL
   - Read GeoTIFFs of any bit width stored with `FillOrder = 2` (least significant bit first); they are re-encoded with the default fill order on write
   - Report the original width of odd-width samples as the `NBITS` band tag, as GDAL does (`IMAGE_STRUCTURE/NBITS`)
+- Float16 (half-precision) GeoTIFFs support [#3660](https://github.com/locationtech/geotrellis/pull/3660)
+  - GeoTiff reader: read Float16 samples widened to Float32, with or without predictor 2 or 3, and report them with the `NBITS = 16` band tag; they are written as Float32
+  - GDAL reader: read GDAL 3.11+ `GDT_Float16` bands as Float32; `GDT_Int64`, `GDT_UInt64` and `GDT_CFloat16` bands fail with an unsupported datatype error instead of an invalid data type code
+  - Fix predictor 3 decoding of multiband pixel interleaved GeoTIFFs
+  - gdal-warp-bindings 3.13.2 update
 - Scala3 syntax usage [#3631](https://github.com/locationtech/geotrellis/pull/3631)
 - Kind Projector underscore syntax adoption [#3632](https://github.com/locationtech/geotrellis/pull/3632)
 - Scala 3 support [#3633](https://github.com/locationtech/geotrellis/pull/3633)
