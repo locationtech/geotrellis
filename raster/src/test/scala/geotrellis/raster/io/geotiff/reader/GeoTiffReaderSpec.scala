@@ -142,12 +142,7 @@ class GeoTiffReaderSpec extends AnyFunSpec with Matchers with BeforeAndAfterAll 
       val expected = GeoTiffReader.readMultiband(geoTiffPath(original)).tile.crop(GridBounds(0, 0, actual.cols - 1, actual.rows - 1))
 
       actual.bandCount shouldBe expected.bandCount
-      actual.cellType shouldBe expected.cellType
-
-      for (band <- 0 until actual.bandCount; row <- 0 until actual.rows; col <- 0 until actual.cols)
-        withClue(s"$original, band $band, pixel ($col, $row): ") {
-          actual.band(band).get(col, row) shouldBe expected.band(band).get(col, row)
-        }
+      assertEqual(actual, expected)
     }
 
     it("reads 1, 8 and 16-bit samples, with and without a predictor") {
@@ -165,6 +160,61 @@ class GeoTiffReaderSpec extends AnyFunSpec with Matchers with BeforeAndAfterAll 
 
         TiffTags.read(written).fillOrder shouldBe 1
         assertSameAsOriginal(GeoTiffReader.readMultiband(written).tile, original)
+      }
+    }
+  }
+
+  describe("reading Float16 (half-precision) files") {
+    // 2-band 37x23 rasters with NoData = -1000, made with GDAL 3.13 (`-ot Float16`) from Float16 values,
+    // including ±0, subnormals, ±65504, ±Inf and NaN. The Float32 original holds the same values;
+    // its predictor 3 copy checks the multiband pixel interleaved predictor on 4-byte samples too.
+    val halfFloatCases = Seq(
+      "float16-deflate-predictor3-pixel-tiled.tif" -> Some("16"),
+      "float16-lzw-predictor2-band-striped-be.tif" -> Some("16"),
+      "float16-uncompressed-pixel-striped-be.tif"  -> Some("16"),
+      "float32-deflate-predictor3-pixel-tiled.tif" -> None
+    )
+    val original = "float16-original-float32.tif"
+
+    def resource(name: String): String =
+      Paths.get(getClass.getResource(s"/$name").toURI).toString
+
+    // compares the raw Float32 bits, so -0 and NaN are checked too
+    def assertSameAsOriginal(actual: MultibandTile): Unit = {
+      val expected = GeoTiffReader.readMultiband(resource(original)).tile
+
+      actual.cellType shouldBe FloatUserDefinedNoDataCellType(-1000)
+      assertEqualBytes(actual, expected)
+    }
+
+    it("reads them widened to Float32, with and without a predictor") {
+      // ignore; float16ToFloat is on JDK20+
+      /*cfor(0)(_ <= 0xffff, _ + 1) { half =>
+        val expected = java.lang.Float.float16ToFloat(half.toShort)
+        val actual = HalfFloatDecompressor.halfToFloat(half)
+        // the JDK sets the quiet bit of signaling NaNs, GDAL keeps the payload as is
+        withClue(f"0x$half%04x: ") {
+          if (expected.isNaN) actual.isNaN shouldBe true
+          else java.lang.Float.floatToRawIntBits(actual) shouldBe java.lang.Float.floatToRawIntBits(expected)
+        }
+      }*/
+
+      for ((name, nbits) <- halfFloatCases; streaming <- Seq(false, true)) withClue(s"$name, streaming = $streaming: ") {
+        val geoTiff = GeoTiffReader.readMultiband(resource(name), streaming)
+
+        geoTiff.tags.bandTags.map(_.get(Tags.NBITS)) shouldBe List(nbits, nbits)
+        assertSameAsOriginal(geoTiff.tile)
+      }
+    }
+
+    it("writes them as Float32") {
+      for ((name, _) <- halfFloatCases) withClue(s"$name: ") {
+        val written = GeoTiffReader.readMultiband(resource(name)).toByteArray
+        val tags = TiffTags.read(written)
+
+        tags.bitsPerSample shouldBe 32
+        tags.tags.bandTags.map(_.get(Tags.NBITS)) shouldBe List(None, None)
+        assertSameAsOriginal(GeoTiffReader.readMultiband(written).tile)
       }
     }
   }

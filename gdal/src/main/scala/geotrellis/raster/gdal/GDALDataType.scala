@@ -33,7 +33,11 @@ object GDALDataType {
       TypeCInt16,
       TypeCInt32,
       TypeCFloat32,
-      TypeCFloat64
+      TypeCFloat64,
+      TypeUInt64,
+      TypeInt64,
+      TypeFloat16,
+      TypeCFloat16
     )
 
   implicit def intToGDALDataType(i: Int): GDALDataType =
@@ -51,10 +55,10 @@ abstract sealed class GDALDataType(val code: Int) {
   def toString: String = code.toString
 }
 
-// https://github.com/geotrellis/gdal-warp-bindings/blob/v3.8.1/src/main/java/com/azavea/gdal/GDALWarp.java#L29-L42
-// https://github.com/OSGeo/gdal/blob/v3.8.5/swig/include/gdal.i#L148-L165
+// https://github.com/geotrellis/gdal-warp-bindings/blob/v3.13.2/src/main/java/com/azavea/gdal/GDALWarp.java
+// https://github.com/OSGeo/gdal/blob/v3.13.0/gcore/gdal.h
 case object UnknownType extends GDALDataType(GDALWarp.GDT_Unknown)
-case object TypeByte extends GDALDataType(GDALWarp.GDT_Byte)
+case object TypeByte extends GDALDataType(GDALWarp.GDT_UInt8)
 case object TypeInt8 extends GDALDataType(GDALWarp.GDT_Int8)
 case object TypeUInt16 extends GDALDataType(GDALWarp.GDT_UInt16)
 case object TypeInt16 extends GDALDataType(GDALWarp.GDT_Int16)
@@ -66,3 +70,7 @@ case object TypeCInt16 extends GDALDataType(GDALWarp.GDT_CInt16)
 case object TypeCInt32 extends GDALDataType(GDALWarp.GDT_CInt32)
 case object TypeCFloat32 extends GDALDataType(GDALWarp.GDT_CFloat32)
 case object TypeCFloat64 extends GDALDataType(GDALWarp.GDT_CFloat64)
+case object TypeUInt64 extends GDALDataType(GDALWarp.GDT_UInt64)
+case object TypeInt64 extends GDALDataType(GDALWarp.GDT_Int64)
+case object TypeFloat16 extends GDALDataType(GDALWarp.GDT_Float16)
+case object TypeCFloat16 extends GDALDataType(GDALWarp.GDT_CFloat16)

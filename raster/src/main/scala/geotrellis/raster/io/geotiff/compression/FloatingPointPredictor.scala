@@ -28,30 +28,30 @@ object FloatingPointPredictor {
     val rowsInSegment = Predictor.rowsInSegment(imageData)
 
     if (imageData.segmentLayout.hasPixelInterleave)
-      new FloatingPointPredictor(colsPerRow, rowsInSegment, imageData.bandType, imageData.bandCount)
+      new FloatingPointPredictor(colsPerRow, rowsInSegment, imageData.bandType.bytesPerSample, imageData.bandCount)
     else
-      new FloatingPointPredictor(colsPerRow, rowsInSegment, imageData.bandType, 1)
+      new FloatingPointPredictor(colsPerRow, rowsInSegment, imageData.bandType.bytesPerSample, 1)
   }
 
   def apply(tiffTags: TiffTags): Predictor = {
     val colsPerRow = tiffTags.rowSize
     val rowsInSegment: Int => Int = { i => tiffTags.rowsInSegment(i) }
 
-    val bandType = tiffTags.bandType
+    // the stored sample width: Float16 samples are predicted before they are widened to Float32
+    val bytesPerSample = (tiffTags.bitsPerSample + 7) / 8
 
     if(tiffTags.hasPixelInterleave) {
-      new FloatingPointPredictor(colsPerRow, rowsInSegment, bandType, tiffTags.bandCount)
+      new FloatingPointPredictor(colsPerRow, rowsInSegment, bytesPerSample, tiffTags.bandCount)
     } else {
-      new FloatingPointPredictor(colsPerRow, rowsInSegment, bandType, 1)
+      new FloatingPointPredictor(colsPerRow, rowsInSegment, bytesPerSample, 1)
     }
   }
 
-  private class FloatingPointPredictor(colsPerRow: Int, rowsInSegment: Int => Int, bandType: BandType, bandCount: Int) extends Predictor {
+  private class FloatingPointPredictor(colsPerRow: Int, rowsInSegment: Int => Int, bytesPerSample: Int, bandCount: Int) extends Predictor {
     val code: Int = Predictor.PREDICTOR_FLOATINGPOINT
     val checkEndian = false
 
     private def encodeDeltaBytes(bytes: Array[Byte], rows:Int): Array[Byte] = {
-      val bytesPerSample = bandType.bytesPerSample
       val colValuesPerRow = colsPerRow * bandCount
       val the_cols = colsPerRow * bytesPerSample
       val bytesPerRow = colValuesPerRow * bytesPerSample
@@ -69,7 +69,6 @@ object FloatingPointPredictor {
 
     def encode(bytes: Array[Byte], segmentIndex: Int): Array[Byte] = {
       val rows = rowsInSegment(segmentIndex)
-      val bytesPerSample = bandType.bytesPerSample
       val bytesPerRow = colsPerRow * bandCount * bytesPerSample
 
       val outputBytes = new Array[Byte](bytes.length)
@@ -88,7 +87,6 @@ object FloatingPointPredictor {
     override def decode(bytes: Array[Byte], segmentIndex: Int): Array[Byte] = {
       val rows = rowsInSegment(segmentIndex)
       val stride = bandCount
-      val bytesPerSample = bandType.bytesPerSample
 
       val colValuesPerRow = colsPerRow * bandCount
       val bytesPerRow = colValuesPerRow * bytesPerSample
@@ -107,7 +105,7 @@ object FloatingPointPredictor {
         cfor(0)(_ < colsPerRow * bandCount, _ + 1) { col =>
           cfor(0)(_ < bytesPerSample, _ + 1) { byteIndex =>
             bytes(rowByteIndex + (bytesPerSample * col + byteIndex)) =
-              tmp(byteIndex * colsPerRow + col)
+              tmp(byteIndex * colValuesPerRow + col)
           }
         }
       }
