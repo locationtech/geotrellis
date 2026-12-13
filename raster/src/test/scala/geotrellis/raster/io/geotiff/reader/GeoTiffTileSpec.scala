@@ -81,6 +81,110 @@ class GeoTiffTileSpec extends AnyFunSpec with RasterMatchers with TileBuilders w
   }
 
   describe("GeoTiffTile") {
+    it("should preserve raw floating point values with user-defined NoData when copied or cropped") {
+      val raw = Array(-9999f, Float.NaN, 1f, 2f, Float.NaN, -9999f)
+      val bytes = FloatArrayTile(raw, 3, 2, FloatCellType).toBytes()
+      val layout = GeoTiffSegmentLayout(3, 2, Striped(), BandInterleave, Float32BandType)
+      val tile = GeoTiffTile(
+        new ArraySegmentBytes(Array(bytes)),
+        NoCompressor,
+        layout,
+        NoCompression,
+        FloatUserDefinedNoDataCellType(-9999f)
+      )
+
+      java.util.Arrays.equals(
+        tile.mutable.interpretAs(FloatCellType).toBytes(),
+        FloatArrayTile(raw, 3, 2, FloatCellType).toBytes()
+      ) shouldBe true
+
+      java.util.Arrays.equals(
+        tile.crop(GridBounds(1, 0, 2, 1)).interpretAs(FloatCellType).toBytes(),
+        FloatArrayTile(Array(Float.NaN, 1f, Float.NaN, -9999f), 2, 2, FloatCellType).toBytes()
+      ) shouldBe true
+
+      // Cropping past tile edges should fill out-of-bounds pixels with the user-defined NoData value (-9999f)
+      java.util.Arrays.equals(
+        tile.crop(GridBounds(1, 0, 3, 2)).interpretAs(FloatCellType).toBytes(),
+        FloatArrayTile(
+          Array(
+            Float.NaN, 1f,     -9999f,
+            Float.NaN, -9999f, -9999f,
+            -9999f,    -9999f, -9999f
+          ),
+          3,
+          3,
+          FloatCellType
+        ).toBytes()
+      ) shouldBe true
+    }
+
+    it("should fill out-of-bounds pixels with NaN when cropping constant NoData float GeoTiffTile past edges") {
+      val raw = Array(1f, 2f, 3f, 4f, Float.NaN, 6f)
+      val bytes = FloatArrayTile(raw, 3, 2, FloatCellType).toBytes()
+      val layout = GeoTiffSegmentLayout(3, 2, Striped(), BandInterleave, Float32BandType)
+      val tile = GeoTiffTile(
+        new ArraySegmentBytes(Array(bytes)),
+        NoCompressor,
+        layout,
+        NoCompression,
+        FloatConstantNoDataCellType
+      )
+
+      java.util.Arrays.equals(
+        tile.crop(GridBounds(1, 0, 3, 2)).interpretAs(FloatCellType).toBytes(),
+        FloatArrayTile(
+          Array(
+            2f,        3f, Float.NaN,
+            Float.NaN, 6f, Float.NaN,
+            Float.NaN, Float.NaN, Float.NaN
+          ),
+          3,
+          3,
+          FloatCellType
+        ).toBytes()
+      ) shouldBe true
+    }
+
+    it("should preserve raw floating point values in multiband crops with user-defined NoData") {
+      val raw = Array(-9999f, Float.NaN, 1f, 2f, Float.NaN, -9999f)
+      val bytes = FloatArrayTile(raw, 3, 2, FloatCellType).toBytes()
+      val layout = GeoTiffSegmentLayout(3, 2, Striped(), BandInterleave, Float32BandType)
+      val tile = GeoTiffMultibandTile(
+        new ArraySegmentBytes(Array(bytes, bytes)),
+        NoCompressor,
+        layout,
+        NoCompression,
+        2,
+        FloatUserDefinedNoDataCellType(-9999f)
+      )
+      val result = tile.toArrayTile()
+
+      (0 until result.bandCount).foreach { band =>
+        java.util.Arrays.equals(
+          result.band(band).interpretAs(FloatCellType).toBytes(),
+          FloatArrayTile(raw, 3, 2, FloatCellType).toBytes()
+        ) shouldBe true
+      }
+
+      val cropped = tile.crop(GridBounds(1, 0, 3, 2))
+      (0 until cropped.bandCount).foreach { band =>
+        java.util.Arrays.equals(
+          cropped.band(band).interpretAs(FloatCellType).toBytes(),
+          FloatArrayTile(
+            Array(
+              Float.NaN, 1f,     -9999f,
+              Float.NaN, -9999f, -9999f,
+              -9999f,    -9999f, -9999f
+            ),
+            3,
+            3,
+            FloatCellType
+          ).toBytes()
+        ) shouldBe true
+      }
+    }
+
     it("should convert from IntConstantNoDataCellType to DoubleConstantNoDataCellType") {
       val arrInt =
         Array(1, 2, 1, 1, 2,
