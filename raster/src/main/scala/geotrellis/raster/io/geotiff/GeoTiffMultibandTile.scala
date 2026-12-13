@@ -549,8 +549,11 @@ abstract class GeoTiffMultibandTile(
         else
           getIntersectingSegments(window, bandIndices)
 
-      val tileCellType = if (cellType.isFloatingPoint) cellType.withNoData(None) else cellType
-      val bands = Array.fill(bandSubsetLength)(ArrayTile.empty(tileCellType, window.width, window.height))
+      val bands = Array.fill(bandSubsetLength) {
+        val empty = ArrayTile.empty(cellType, window.width, window.height)
+        if (cellType.isFloatingPoint) empty.interpretAs(cellType.withNoData(None)).mutable
+        else empty
+      }
       val chip = Chip(window, bands, segments.length)
       for (segment <- segments.map(_._2)) {
         val tail = chipsBySegment.getOrElse(segment, Nil)
